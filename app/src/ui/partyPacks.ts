@@ -58,7 +58,7 @@ export function openPartyPacks(app: App, onDone: () => void): void {
       ${c.portrait ? `<img class="pp-face" src="${esc(c.portrait)}" alt="">` : '<span class="pp-face none"></span>'}
       <div><h3>${esc(c.name)}${c.short ? ` <small>${esc(c.short)}</small>` : ''}</h3>
         <p class="pp-sub">${c.player ? `${esc(c.player)} · ` : ''}${c.level ? `level ${c.level} · ` : ''}${esc(c.size ?? 'medium')}${c.figure ? ' · own miniature' : ''}</p>
-        <p class="pp-stats">${stat('Speed', c.speedFt ?? 30)}${stat('Darkvision', c.darkvisionFt ?? 0)}${stat('Reach', c.reachFt ?? 5)}${c.rangeFt ? stat('Range', c.rangeFt) : ''}${stat('Init', c.initMod ?? 0, '')}${c.light ? `<span><b>Light</b> ${c.light.bright}/${c.light.dim} ft</span>` : ''}</p>
+        <p class="pp-stats">${stat('Speed', c.speedFt ?? 30)}${stat('Darkvision', c.darkvisionFt ?? 0)}${stat('Reach', c.reachFt ?? 5)}${c.rangeFt ? stat('Range', c.rangeFt) : ''}${c.spellFt ? stat('Spell', c.spellFt) : ''}${stat('Init', c.initMod ?? 0, '')}${c.light ? `<span><b>Light</b> ${c.light.bright}/${c.light.dim} ft</span>` : ''}</p>
         ${c.notes ? `<p class="pp-note">${esc(c.notes)}</p>` : ''}
         <p class="pp-state">${inRoster ? 'In the roster' : 'Not in the roster yet'}${standing ? ` · ${standing.down ? 'down' : 'standing'} on ${esc(standing.location)} <button data-a="down" data-tok="${esc(standing.id)}" aria-pressed="${!!standing.down}">${standing.down ? 'Stand up' : 'Down'}</button>${change(standing)}` : ''}</p></div>
     </article>`;
@@ -118,10 +118,13 @@ export async function applyPack(app: App, pack: PartyPack, opt: { roster: boolea
   }
   app.commit();
   if (opt.place && p && builtPaths.has(p.scene)) {
-    if (app.cur?.path !== p.scene) { try { localStorage.setItem('mistlab.scene', p.scene); } catch { /* no storage */ } await app.open(p.scene, p.level); }
+    // The camera goes straight to where the party stands: a flight that framed the whole map would, in the valley,
+    // cross a building inside it (Death House in the village) and that building would take the map back.
+    const spot = Object.values(p.at)[0] as Vec2 | undefined;
+    if (app.cur?.path !== p.scene) { try { localStorage.setItem('mistlab.scene', p.scene); } catch { /* no storage */ } await app.open(p.scene, p.level, spot); }
     else app.refreshTokens();
+    if (app.cur?.path === p.scene) app.findParty(false);
     app.layoutChanged();
-    app.findParty(true);
   } else app.refreshTokens();
   app.setStatus(`Party: ${res.added} added, ${res.updated} updated${res.removedDefaults ? `, ${res.removedDefaults} starting sheets removed` : ''}${res.placed ? ` · ${res.placed} standing on ${p!.scene}` : ''}`);
   return true;

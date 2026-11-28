@@ -13,6 +13,7 @@ import { openBestiary } from './ui/bestiary';
 import { markSeen, seenThisVersion, showWhatsNew } from './ui/whatsnew';
 import { creatureById, seenAs } from './bestiary';
 import { openEncounterSheet, turnBar } from './ui/encounter';
+import { CONDITIONS } from './core/identity';
 import { ICON } from './ui/icons';
 import { booksUi, openLibrary } from './ui/library';
 import { ViewSlider } from './ui/viewSlider';
@@ -26,7 +27,10 @@ import { isKey } from './core/keys';
 import { renderCrumbs, wireCrumbs } from './ui/breadcrumb';
 
 const q = new URLSearchParams(location.search);
-const mode = q.get('display') === 'player' ? 'player' : 'dm';
+/** This tab was turned into the player display from the View menu (for hosts where the address cannot carry
+ *  `?display=player`, such as a page inside a frame). Kept per tab. */
+const tabDisplay = (() => { try { return sessionStorage.getItem('mistlab.display') === 'player'; } catch { return false; } })();
+const mode = q.get('display') === 'player' || tabDisplay ? 'player' : 'dm';
 const path = q.get('scene') ?? localStorage.getItem('mistlab.scene') ?? 'appB/death-house';
 document.body.dataset.mode = mode;
 document.title = mode === 'player' ? 'mistLAB · Player Display' : 'mistLAB';
@@ -35,6 +39,7 @@ const stage = document.getElementById('stage')!;
 const app = new App(stage, mode);
 
 if (mode === 'dm') buildDmUi();
+if (mode === 'player') buildDisplayUi();
 if (q.get('hud') === '1') buildHud();
 
 const ready = app.init(builtPaths.has(path) ? path : 'appB/death-house');
@@ -102,7 +107,20 @@ if (mode === 'dm') {
   bookLink();
 }
 
-if ('serviceWorker' in navigator && import.meta.env.PROD && !q.has('nosw')) {
+// Inside a frame (a hosted page that is republished often) no worker is kept: a cached copy there hides new builds.
+const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
+if (framed && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => void r.unregister())).catch(() => {});
+  try { void caches.keys().then((ks) => ks.filter((k) => /^mistlab-v\d+$/.test(k)).forEach((k) => void caches.delete(k))).catch(() => {}); } catch { /* no cache storage */ }
+}
+if (mode === 'dm') {
+  // which build this is, in plain sight: a reload that changes nothing shows here
+  const stamp = document.createElement('div');
+  stamp.className = 'build-stamp';
+  stamp.textContent = `Build ${new Date(__BUILD_TIME__).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`;
+  document.body.append(stamp);
+}
+if ('serviceWorker' in navigator && import.meta.env.PROD && !q.has('nosw') && !framed) {
   addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
   // Help's attribution chunk is tiny and lazy: fetch it once the worker is in control, so it is cached for offline play.
   void navigator.serviceWorker.ready.then(() => setTimeout(() => void import('./books/attribution').catch(() => {}), 4000));
@@ -171,6 +189,7 @@ function buildDmUi(): void {
         <button class="icon" data-act="labels" aria-label="Labels: keys / all / none" data-tip="Labels"><i></i><span>Labels</span></button>
         <button class="icon" data-act="lock" aria-label="Player camera follows DM" data-tip="Player camera follows DM"><i></i><span>Players follow my camera</span></button>
         <button class="icon" data-act="display" aria-label="Open Player Display" data-tip="Open Player Display">${ICON.display}<span>Player display</span></button>
+        <button class="icon" data-act="display-here" aria-label="Use this window as the Player Display" data-tip="Turn this window into the Player Display. Open mistLAB a second time for the DM tools.">${ICON.display}<span>This window is the display</span></button>
       </div></details>
     </div>`;
   ui.appendChild(top);
@@ -483,6 +502,7 @@ function buildDmUi(): void {
       case 'mist': app.world.setFog(!app.world.fogOn); top.querySelector('[data-act="mist"]')!.setAttribute('aria-pressed', String(app.world.fogOn)); app.layoutChanged(); break;
       case 'labels': app.labelMode = app.labelMode === 'keys' ? 'all' : app.labelMode === 'all' ? 'none' : 'keys'; app.applySlider(); break;
       case 'lock': app.lockPlayerCamera = !app.lockPlayerCamera; app.layoutChanged(); break;
+      case 'display-here': try { sessionStorage.setItem('mistlab.display', 'player'); location.reload(); } catch { /* storage blocked */ } break;
       case 'display': window.open(`${location.pathname}?display=player&scene=${encodeURIComponent(app.cur?.path ?? '')}`, 'mistlab-player', 'popup,width=1280,height=800'); break;
       case 'help': showHelp(); break;
     }
@@ -581,7 +601,9 @@ function buildDmUi(): void {
     if (hit.room) {
       if (app.enterOf(hit.room)) { const r = hit.room; items.push({ label: unseen ? 'Enter this place' : `Enter ${r.name}`, icon: ICON.doorOpen, act: () => enterRoom(r) }); }
       items.push({ label: unseen ? 'Reveal this room' : `${hit.room.revealed ? 'Hide' : 'Reveal'} ${hit.room.key} ${hit.room.name}`, icon: ICON.reveal, act: () => app.toggleRoom(hit.room!.key) });
-      items.push({ label: 'Move party here', icon: ICON.token, act: () => { const t = app.party; if (t) { t.level = app.levelId; t.pos = app.snap(hit.pos); app.afterPartyMoveFromUi(); } } });
+      // with the characters standing in their own tokens (a party pack), the whole party comes: from another map too
+      if (app.characters.length) items.push({ label: 'Bring the characters here', icon: ICON.token, act: () => { app.bringCharacters(hit.pos); } });
+      else items.push({ label: 'Move party here', icon: ICON.token, act: () => { const t = app.party; if (t) { t.level = app.levelId; t.pos = app.snap(hit.pos); app.afterPartyMoveFromUi(); } } });
       items.push({ label: unseen ? 'Frame this room' : `Frame ${hit.room.key}`, icon: ICON.party, act: () => app.jumpTo(hit.room!.key) });
     }
     if (!items.length) return;
@@ -595,6 +617,103 @@ function buildDmUi(): void {
     menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`; menu.style.top = `${Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8))}px`;
     menu.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('button'); if (!b) return; items[Number(b.dataset.i)].act(); closeMenu(); refresh(); });
     ui.appendChild(menu);
+  };
+
+  // A right-click on a token (DM): what can be done with it, without picking it up first.
+  // Right-click the map (not a token): add things right there. The characters and the module's fights come with the
+  // build when the page carries them (window.__MISTLAB_PACKS__: the owner's party and encounter packs, never in git).
+  const packs = (window as unknown as { __MISTLAB_PACKS__?: { party?: import('./core/partyPack').PartyPack; encounters?: import('./core/encounterPack').Pack } }).__MISTLAB_PACKS__;
+  // What the party saw from the road at the end of Session 0: the village and the castle on its spire. The players'
+  // side draws a place in the distance only once it is known to them.
+  if (packs) queueMicrotask(() => void ready.then(() => {
+    for (const pin of ATLAS.pins) if (pin.campaign === app.campaign.id && /ravenloft|village of barovia/i.test(`${pin.key} ${(pin as { name?: string }).name ?? ''} ${(pin as { title?: string }).title ?? ''}`) && !app.pinsRevealed.has(pin.key)) app.revealPin(pin.key, true);
+  }));
+  if (packs?.party) queueMicrotask(() => void ready.then(async () => {
+    const ids = new Set(app.state.roster.map((r) => r.id));
+    if (packs.party!.characters.every((c) => ids.has(c.id))) return;
+    const { applyPartyPack } = await import('./core/partyPack');
+    applyPartyPack(app.state, packs.party!, { roster: true, place: false, world: false });
+    app.commit(); refresh();
+  }));
+  app.onMapMenu = (at, x, y, look) => {
+    closeMenu(); tips!.closeAll();
+    const m = document.createElement('div');
+    m.className = 'tapmenu page tokmenu addmenu';
+    const chars = packs?.party?.characters ?? [];
+    const fights = (packs?.encounters?.encounters ?? []).filter((e) => e.scene === app.cur?.path);
+    m.innerHTML = `<header><b>${at ? 'Add here' : 'Here'}</b></header>
+      ${at && chars.length ? `<div class="am-row">${chars.map((c) => `<button data-pc="${esc(c.id)}"><i class="am-dot" style="background:${esc(c.color)}"></i><span>${esc(c.short ?? c.name)}</span></button>`).join('')}</div>
+      <button data-a="allpcs"><span>All the characters here</span></button>` : ''}
+      ${at ? `<input class="am-find" type="search" placeholder="Monster or NPC: type a name" aria-label="Find a monster or NPC" /><div class="am-list" role="listbox"></div>
+      <p class="am-note">Monsters go down hidden from the players. Right-click one to reveal it.</p>` : ''}
+      ${at && fights.length ? `<details class="am-fights"><summary>Prepared fights on this map (${fights.length})</summary>${fights.map((e, i) => `<button data-fight="${i}"><span>${esc(e.title)}${e.area ? ` · ${esc(String(e.area))}` : ''}</span></button>`).join('')}</details>` : ''}
+      <button data-a="look"><span>What is this? Details</span></button>`;
+    ui.appendChild(m); menu = m;
+    const place = (): void => { m.style.left = `${Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8))}px`; m.style.top = `${Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8))}px`; };
+    place();
+    m.addEventListener('contextmenu', (e) => e.preventDefault());
+    const list = m.querySelector<HTMLElement>('.am-list'), find = m.querySelector<HTMLInputElement>('.am-find');
+    if (list && find) void import('./bestiary').then(({ BESTIARY }) => {
+      const all = [...BESTIARY].sort((a, b) => a.name.localeCompare(b.name));
+      const draw = (): void => {
+        const qy = find.value.trim().toLowerCase();
+        list.innerHTML = all.filter((c) => !qy || c.name.toLowerCase().includes(qy)).slice(0, 60).map((c) => `<button data-cre="${esc(c.id)}"><span>${esc(c.name)}</span></button>`).join('') || '<p class="am-note">No match.</p>';
+      };
+      find.addEventListener('input', draw); draw(); place(); find.focus();
+    });
+    m.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('button'); if (!b) return;
+      if (b.dataset.cre && at) { const t = app.addCreature(b.dataset.cre, app.snap(at)); if (t) app.flashStatus(`${t.name} added, hidden from the players`); app.layoutChanged(); renderTokPanel(); refresh(); return; } // stays open: several in a row
+      if (b.dataset.pc && at) { const c = chars.find((k) => k.id === b.dataset.pc); if (c) app.placeCharacter(c, at); }
+      else if (b.dataset.a === 'allpcs' && at) {
+        for (const c of chars) if (!app.characters.some((t) => t.sheetId === c.id)) app.placeCharacter(c, at);
+        app.bringCharacters(at);
+      } else if (b.dataset.fight && at) {
+        const f = fights[Number(b.dataset.fight)];
+        void Promise.all([import('./ui/encounterPacks'), import('./core/encounterPack')]).then(([ui2, core]) => {
+          const counts = f.creatures.map((c) => core.resolveCount(c.count) ?? (() => { const r = core.diceRange(c.count); return r ? Math.round((r.min + r.max) / 2) : 1; })());
+          void ui2.stageEncounter(app, f, counts).then(() => { renderTokPanel(); refresh(); });
+        });
+      } else if (b.dataset.a === 'look') { closeMenu(); look(); return; }
+      closeMenu(); app.layoutChanged(); renderTokPanel(); refresh();
+    });
+  };
+  app.onTokenMenu = (id, x, y) => {
+    const t = app.state.tokens.find((k) => k.id === id); if (!t) return;
+    closeMenu(); tips!.closeAll();
+    const cre = t.role === 'creature', has = new Set(t.conditions ?? []);
+    const m = document.createElement('div');
+    m.className = 'tapmenu page tokmenu';
+    const btn = (a: string, label: string, icon = '', cls = '') => `<button data-a="${a}"${cls ? ` class="${cls}"` : ''}>${icon}<span>${esc(label)}</span></button>`;
+    m.innerHTML = `<header><b>${esc(t.name)}</b>${t.hidden && cre ? '<span class="tag">Hidden</span>' : ''}</header>
+      ${t.hp ? `<div class="tm-hp"><button data-hp="-5">−5</button><button data-hp="-1">−1</button><b>${t.hp.cur}/${t.hp.max} hp</b><button data-hp="1">+1</button><button data-hp="5">+5</button></div>` : ''}
+      ${btn('hp', t.hp ? 'Set hit points…' : 'Give hit points…')}
+      ${cre ? btn('reveal', t.hidden ? 'Reveal to players' : 'Hide from players', t.hidden ? ICON.eye : ICON.eyeOff) : ''}
+      ${btn('down', t.down ? 'Stand up' : 'Down (dead or dying)')}
+      ${cre ? btn('dup', 'Duplicate', ICON.token) : ''}
+      ${cre && !app.encounter ? btn('init', 'Initiative', ICON.swords) : ''}
+      <div class="tm-conds" role="group" aria-label="Conditions">${CONDITIONS.map((c) => `<button data-c="${c}" aria-pressed="${has.has(c)}">${c}</button>`).join('')}</div>
+      ${cre ? btn('remove', 'Delete', ICON.close, 'danger') : ''}`;
+    ui.appendChild(m); menu = m;
+    m.style.left = `${Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8))}px`; m.style.top = `${Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8))}px`;
+    m.addEventListener('contextmenu', (e) => e.preventDefault());
+    m.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('button'); if (!b) return;
+      // hit points and conditions keep the menu open: several in a row is the common case
+      if (b.dataset.hp) { app.adjustHp(id, Number(b.dataset.hp)); const k = app.state.tokens.find((q) => q.id === id); const lab = m.querySelector('.tm-hp b'); if (k?.hp && lab) lab.textContent = `${k.hp.cur}/${k.hp.max} hp`; renderTokPanel(); return; }
+      if (b.dataset.c) { app.toggleCondition(id, b.dataset.c); b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); return; }
+      const a = b.dataset.a;
+      if (a === 'hp') {
+        const ans = window.prompt(`Hit points for ${t.name} (current/maximum, or one number for both)`, t.hp ? `${t.hp.cur}/${t.hp.max}` : '');
+        const mm = ans?.match(/^\s*(\d+)\s*(?:\/\s*(\d+))?\s*$/);
+        if (mm) app.setHp(id, Number(mm[1]), Number(mm[2] ?? mm[1]));
+      } else if (a === 'reveal') app.setTokenHidden(id, !t.hidden);
+      else if (a === 'down') app.setDown(id, !t.down);
+      else if (a === 'dup') app.duplicateToken(id);
+      else if (a === 'init') openEncounterSheet(app, refresh);
+      else if (a === 'remove') app.removeToken(id);
+      closeMenu(); renderTokPanel(); refresh();
+    });
   };
 
   // The picked-up token's panel (DM): what players see, hit points, reveal, reach helper, initiative, remove.
@@ -628,7 +747,7 @@ function buildDmUi(): void {
       ${t.role === 'creature' ? `<label>Players see <input data-f="pname" value="${esc(t.playerName ?? t.name)}"></label>${seen ? `<div class="seen">${esc(seen)} <button type="button" class="tt" data-tip="What players are told" data-tip-sub="Their card shows this until you rename it" aria-label="What players are told" aria-expanded="false">i</button></div>` : ''}` : ''}
       ${t.hp ? `<div class="hp"><button data-a="hp-" aria-label="Damage" data-tip="Damage">−</button><span class="hp-v"><b>${t.hp.cur}</b> / ${t.hp.max} hp<i style="--f:${t.hp.max ? Math.max(0, Math.min(1, t.hp.cur / t.hp.max)) : 0}"></i></span><button data-a="hp+" aria-label="Heal" data-tip="Heal">+</button></div>` : ''}
       <div class="acts">${t.role === 'creature' ? `<button class="${t.hidden ? 'primary' : ''}" data-a="reveal" data-tip="${t.hidden ? 'Reveal to players' : 'Hide from players'}">${t.hidden ? ICON.eye + '<span>Reveal to players</span>' : ICON.eyeOff + '<span>Hide from players</span>'}</button>` : ''}
-        ${!app.encounter ? `<button data-a="range" aria-pressed="${app.rangeHelper}" data-tip="Reach" data-tip-sub="Where it can move and strike">${ICON.grid}<span>Reach</span></button>` : ''}
+        ${!app.encounter ? `<button data-a="range" aria-pressed="${app.rangeHelper || app.autoRange}" data-tip="Reach" data-tip-sub="Where it can move, strike, shoot and cast">${ICON.grid}<span>Reach</span></button>` : ''}
         ${t.role === 'creature' && !app.encounter ? `<button data-a="init" data-tip="Initiative">${ICON.swords}<span>Initiative</span></button>` : ''}
         ${t.role === 'creature' ? `<button class="danger" data-a="remove" data-tip="Remove from the map">${ICON.close}<span>Remove</span></button>` : ''}</div>`;
     if (en) fillPills(t, en.size);
@@ -642,7 +761,7 @@ function buildDmUi(): void {
     switch (b.dataset.a) {
       case 'hp-': app.adjustHp(id, -1); break; case 'hp+': app.adjustHp(id, 1); break;
       case 'reveal': { const t = app.state.tokens.find((x) => x.id === id)!; app.setTokenHidden(id, !t.hidden); break; }
-      case 'range': app.setRangeHelper(!app.rangeHelper); break;
+      case 'range': app.setRangeHelper(!(app.rangeHelper || app.autoRange)); break;
       case 'init': openEncounterSheet(app, refresh); break;
       case 'remove': app.removeToken(id); break;
     }
@@ -714,4 +833,37 @@ function buildHud(): void {
       + (app.staged ? `\nresident ${[...app.resident.values()].map((r) => `${r.path}${r === app.cur ? '*' : ''}${r.drawn ? '' : ' (folded)'}`).join(', ')} · ${app.streamer.units()}/${app.streamer.cap} units`
         + (app.streamLog.length ? `\nlast build ${(({ path, ms, slices, longest }) => `${path} ${ms} ms in ${slices} slices, longest ${longest} ms`)(app.streamLog[app.streamLog.length - 1])}` : '') : '');
   }, 500);
+}
+
+/** The Player Display's only control: a Full screen button for the TV. It fades once the pointer rests, and is gone in
+ *  full screen (Esc or F11 leaves it). Nothing here names anything from the campaign. */
+function buildDisplayUi(): void {
+  const b = document.createElement('button');
+  b.className = 'display-full'; b.type = 'button'; b.textContent = 'Full screen';
+  b.setAttribute('aria-label', 'Full screen');
+  document.body.append(b);
+  if (tabDisplay) {
+    const back = document.createElement('button');
+    back.className = 'display-full on display-back'; back.type = 'button'; back.textContent = 'DM tools';
+    back.setAttribute('aria-label', 'Back to the DM tools in this window');
+    back.addEventListener('click', () => { try { sessionStorage.removeItem('mistlab.display'); } catch { /* */ } location.reload(); });
+    document.body.append(back);
+  }
+  // the players' own minimap: the rooms they have found and where the party stands
+  const mm = buildMinimap(app, document.body, () => {}, true);
+  app.onCameraUi = () => mm.draw();
+  window.setInterval(() => mm.draw(), 1500);
+  // Whether a DM window is talking to this one: "Waiting for the DM window" stays up until it is, so a display opened
+  // on its own (or a second DM window mistaken for it) is plain to see.
+  const note = document.createElement('div');
+  note.className = 'display-link wait'; note.textContent = 'Player display · waiting for the DM window';
+  document.body.append(note);
+  app.onHeardDm = () => { if (note.classList.contains('wait')) { note.classList.remove('wait'); note.textContent = 'Player display · connected'; wake(); } };
+  // a display opened before the DM window keeps asking until one answers
+  const ask = window.setInterval(() => { if (app.heardDm) clearInterval(ask); else app.helloDm(); }, 2000);
+  let t = 0;
+  const wake = () => { b.classList.add('on'); note.classList.add('on'); clearTimeout(t); t = window.setTimeout(() => { b.classList.remove('on'); note.classList.remove('on'); }, 3500); };
+  b.addEventListener('click', () => { void document.documentElement.requestFullscreen?.().catch(() => {}); });
+  addEventListener('pointermove', wake); addEventListener('fullscreenchange', () => { b.hidden = !!document.fullscreenElement; });
+  wake();
 }

@@ -1,5 +1,5 @@
 // The shared tooltip manager (docs/CLARITY.md 'The shared tooltip component'). Three trigger forms:
-//  1. action buttons with data-tip: name (and shortcut) only. Mouse or pen hover shows it after 500 ms, keyboard focus
+//  1. action buttons with data-tip: name (and shortcut) only. Mouse or pen hover shows it at once (owner, 2026-11-28), keyboard focus
 //     at once; on touch a 500 ms hold shows it while held and release still fires the button.
 //  2. toggletips (button.tt): a tap or click pins the tip; hover previews it.
 //  3. rules links (.rl): open a rules card (ui/rulecard.ts, loaded on demand).
@@ -17,7 +17,8 @@ export const HOLD_EXCLUDE = '.vs-peek, .vs-track, canvas.gl, .world-svg, .mm-can
 /** Trigger guard on the players' side: nothing under these opens a tip. */
 const GUARD = '.dm-only, .dm-note, .lbl.key';
 const TRIGGER = '[data-tip], button.tt, .rl';
-const HOVER_MS = 500, RL_HOVER_MS = 400, HOLD_MS = 500, GRACE_MS = 250, BUFFER = 50, MARGIN = 8, GAP = 8;
+// Owner, 2026-11-28: hover tips and rule cards show at once ("id prefer it instantaneous"); the touch hold keeps its wait.
+const HOVER_MS = 0, RL_HOVER_MS = 0, HOLD_MS = 500, GRACE_MS = 250, BUFFER = 50, MARGIN = 8, GAP = 8;
 
 /** One line of a tip or card, with who may read it. 'dm' lines are dropped on the players' side before any string is built. */
 export interface TipSource { text: string; audience: 'player' | 'dm'; kind?: string }

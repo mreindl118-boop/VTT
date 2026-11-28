@@ -783,3 +783,40 @@ svg.e { width: 22px; height: 22px; fill: currentColor; flex: none; }
 .party-packs .pp-stats { margin: 4px 0; font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .party-packs .pp-place { margin: 12px 0 0; font-size: 13px; }
 .party-packs .pp-problems li.error { color: var(--danger, #b33); }
+
+/* The Player Display's Full screen button (two-screen play): shown while the pointer moves, never in full screen. */
+.display-full { position: fixed; right: 16px; bottom: 16px; z-index: 30; padding: 10px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,.35); background: rgba(20,18,24,.72); color: #f3ead8; font: 600 15px/1 system-ui, sans-serif; cursor: pointer; opacity: 0; transition: opacity .3s; pointer-events: none; }
+.display-full.on { opacity: 1; pointer-events: auto; }
+.display-full[hidden] { display: none; }
+.display-link { position: fixed; left: 16px; bottom: 16px; z-index: 30; padding: 8px 12px; border-radius: 10px; background: rgba(20,18,24,.72); color: #f3ead8; font: 600 14px/1 system-ui, sans-serif; opacity: 0; transition: opacity .3s; pointer-events: none; }
+.display-link.on, .display-link.wait { opacity: 1; }
+.display-link.wait { color: #ffd27a; }
+
+/* The token's right-click menu (DM): hit points, conditions, duplicate, delete. */
+.tokmenu { min-width: 250px; max-width: 300px; }
+.tokmenu header { display: flex; align-items: center; gap: 8px; padding: 6px 10px 4px; }
+.tokmenu .tm-hp { display: flex; align-items: center; gap: 4px; padding: 4px 8px; }
+.tokmenu .tm-hp b { flex: 1; text-align: center; }
+.tokmenu .tm-hp button { width: auto; min-width: 38px; justify-content: center; border: 1px solid var(--line, rgba(0,0,0,.2)); border-radius: 8px; padding: 4px 6px; }
+.tokmenu .tm-conds { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--line, rgba(0,0,0,.15)); border-bottom: 1px solid var(--line, rgba(0,0,0,.15)); margin: 4px 0; }
+.tokmenu .tm-conds button { width: auto; padding: 2px 8px; font-size: 12px; border: 1px solid var(--line, rgba(0,0,0,.25)); border-radius: 999px; }
+.tokmenu .tm-conds button[aria-pressed="true"] { background: #7a1f2b; color: #fff; border-color: #7a1f2b; }
+
+.display-back { right: auto; left: 12px; }
+
+.build-stamp { position: fixed; left: 8px; bottom: 6px; z-index: 5; font: 600 11px/1 system-ui, sans-serif; color: #fff; background: rgba(20,18,24,.6); padding: 4px 7px; border-radius: 6px; pointer-events: none; }
+
+.addmenu { width: min(300px, calc(100vw - 16px)); }
+.addmenu .am-row { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 4px 4px; }
+.addmenu .am-row button { flex: 1 1 45%; padding: 8px 10px; border: var(--hairline, 1px) solid var(--hair); }
+.addmenu .am-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.addmenu .am-find { margin: 6px 4px 4px; padding: 8px 10px; border-radius: 8px; border: var(--hairline, 1px) solid var(--hair); background: transparent; color: inherit; font: inherit; }
+.addmenu .am-list { max-height: 190px; overflow: auto; display: grid; }
+.addmenu .am-list button { padding: 6px 12px; }
+.addmenu .am-note { margin: 2px 12px 6px; font-size: 12px; color: var(--ink-2); }
+.addmenu .am-fights { padding: 4px 0; } .addmenu .am-fights summary { padding: 8px 12px; cursor: pointer; font-size: 14px; } .addmenu .am-fights button { width: 100%; }
+
+body .minimap.mm-players { display: flex !important; position: fixed; z-index: 20; left: 12px; bottom: 12px; width: min(260px, 22vw); pointer-events: none; opacity: .92; }
+.minimap.mm-players canvas { cursor: default; }
+.nestcard { left: calc(min(300px, 32vw) + 22px); }
+@media (max-width: 700px) { .nestcard { left: 8px; bottom: calc(25vh + 76px); } }

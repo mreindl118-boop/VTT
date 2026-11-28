@@ -9,14 +9,16 @@ type P = [number, number];
 
 export interface Minimap { el: HTMLElement; draw: () => void }
 
-export function buildMinimap(app: App, ui: HTMLElement, onClock: () => void): Minimap {
+/** `players`: the display's own minimap: only the rooms the party has found, no walls beyond them, no clock. */
+export function buildMinimap(app: App, ui: HTMLElement, onClock: () => void, players = false): Minimap {
   const el = document.createElement('div');
-  el.className = 'minimap dm-only';
+  el.className = players ? 'minimap mm-players' : 'minimap dm-only';
   el.innerHTML = `<button class="clock" data-act="clock" aria-label="Time of day and calendar" data-tip="Time of day and calendar">${ICON.sun}<span><span class="ck-time">14:00</span><span class="ck-day">Day 1</span></span></button>
     <canvas class="mm-canvas" aria-label="Minimap: tap to look there"></canvas><b class="mm-north">N</b>`;
   ui.appendChild(el);
+  if (players) el.querySelector('.clock')!.remove();
   const cv = el.querySelector<HTMLCanvasElement>('canvas')!;
-  el.querySelector('[data-act="clock"]')!.addEventListener('click', onClock);
+  el.querySelector('[data-act="clock"]')?.addEventListener('click', onClock);
 
   // the plan → canvas transform: north up, the level fitted with a margin
   let fit: { s: number; ox: number; oy: number; nx: number; nz: number; cx: number; cz: number } | null = null;
@@ -53,10 +55,11 @@ export function buildMinimap(app: App, ui: HTMLElement, onClock: () => void): Mi
     const path = (poly: P[]) => { ctx.beginPath(); poly.forEach((p, i) => { const c = toCanvas(p); if (i) ctx.lineTo(c[0], c[1]); else ctx.moveTo(c[0], c[1]); }); ctx.closePath(); };
     // ground, then streets, then rooms
     ctx.fillStyle = dark ? '#3a4a3d' : '#9cb77e';
-    for (const p of plan.floor) { path(p); ctx.fill(); }
+    const indoors = players && plan.rooms.length > 0 && !plan.terrain.length; // a building's footprint would give its plan away
+    if (!indoors) for (const p of plan.floor) { path(p); ctx.fill(); }
     for (const t of plan.terrain) { if (!t.floor || t.floor === 'grass') continue; ctx.fillStyle = t.floor === 'cobble' ? '#8c8f96' : t.floor === 'dirt' ? '#8a6f4e' : t.floor === 'water' ? '#5e7d94' : '#777'; path(t.poly); ctx.fill(); }
     ctx.fillStyle = dark ? 'rgba(220,210,200,.55)' : 'rgba(255,250,240,.7)'; ctx.strokeStyle = dark ? '#d8d2c6' : '#5a4a3a'; ctx.lineWidth = Math.max(1, devicePixelRatio * 0.8);
-    for (const p of plan.rooms) { path(p); ctx.fill(); ctx.stroke(); }
+    plan.rooms.forEach((p, i) => { if (players && !plan.known[i]) return; path(p); ctx.fill(); ctx.stroke(); });
     // a faint grid at the map's cell size (a coarser one when the cells would be too fine to read)
     const cell = s * CELL_FT < 4 * devicePixelRatio ? CELL_FT * 8 : CELL_FT;
     ctx.strokeStyle = dark ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.08)'; ctx.lineWidth = devicePixelRatio * 0.5; ctx.beginPath();
@@ -65,18 +68,19 @@ export function buildMinimap(app: App, ui: HTMLElement, onClock: () => void): Mi
     ctx.stroke();
     // walls
     ctx.strokeStyle = dark ? '#111' : '#3a2f24'; ctx.lineWidth = Math.max(1, devicePixelRatio); ctx.beginPath();
-    for (const [a, b] of plan.walls) { const ca = toCanvas(a), cb = toCanvas(b); ctx.moveTo(ca[0], ca[1]); ctx.lineTo(cb[0], cb[1]); }
+    if (!players) for (const [a, b] of plan.walls) { const ca = toCanvas(a), cb = toCanvas(b); ctx.moveTo(ca[0], ca[1]); ctx.lineTo(cb[0], cb[1]); }
     ctx.stroke();
     // what the camera sees
     const g = app.cameraGround(), far = Math.max(we, hn);
     // a corner that sees the sky is placed far out along its ray instead, so the view still reads as a wedge
     for (let i = 0; i < 4; i++) if (!g[i]) { const o = g.find((p) => p) ?? [cx, cz]; const ang = [-1, 1, 1, -1][i]; g[i] = [o[0] + ang * far, o[1] - far]; }
     if (g.every((p) => p)) { ctx.strokeStyle = '#f2b35b'; ctx.lineWidth = devicePixelRatio * 1.2; ctx.fillStyle = 'rgba(242,179,91,.10)'; path(g as P[]); ctx.fill(); ctx.stroke(); }
+    for (const k of plan.pcs) { const c = toCanvas(k.pos); ctx.fillStyle = k.color; ctx.beginPath(); ctx.arc(c[0], c[1], devicePixelRatio * 3, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = devicePixelRatio; ctx.stroke(); }
     // the party
     if (plan.party) { const c = toCanvas(plan.party); ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.arc(c[0], c[1], devicePixelRatio * 3.5, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = devicePixelRatio; ctx.stroke(); }
   };
   cv.addEventListener('pointerdown', (e) => {
-    if (!fit) return;
+    if (!fit || players) return;
     const r = cv.getBoundingClientRect();
     app.lookAt(fromCanvas((e.clientX - r.left) * devicePixelRatio, (e.clientY - r.top) * devicePixelRatio));
   });

@@ -1,10 +1,11 @@
-// Fire-Emblem-style range overlay: green squares the combatant can move to, red squares it could strike
-// after moving, a paler red for ranged reach. Flat tinted quads just above the floor, never picked.
+// Fire-Emblem-style range overlay (owner, 2026-11-28): blue squares the combatant can move to, red squares it could
+// strike in melee after moving, yellow for a ranged weapon's reach and green for a spell's. Flat tinted quads just above the floor, never picked.
 import * as THREE from 'three';
 import type { RangeResult } from '../core/range';
 import { CELL_FT } from '../core/units';
 
-const COLORS = { move: '#3fbf6f', strike: '#d9453b', ranged: '#c96a5a' } as const;
+export const RANGE_COLORS = { move: '#3f8fe0', strike: '#d9453b', ranged: '#e6c032', spell: '#3fbf6f' } as const;
+const COLORS = RANGE_COLORS;
 
 function quads(cells: [number, number][], y: number, inset: number): THREE.BufferGeometry {
   const pos: number[] = [], idx: number[] = [];
@@ -29,7 +30,15 @@ export function buildRangeOverlay(r: RangeResult, elevationFt: number): THREE.Gr
     m.renderOrder = order; m.userData.role = 'marker';
     g.add(m);
   };
-  layer(r.ranged, COLORS.ranged, 0.28, 2);
+  // A weapon's or a spell's reach covers a great deal of floor (120 ft is most of a village): it is a faint wash with
+  // its rim drawn strongly, so the map still reads under it.
+  const band = (cells: [number, number][], color: string) => {
+    const k = (x: number, z: number) => `${x},${z}`, set = new Set(cells.map(([x, z]) => k(x, z)));
+    const rim = cells.filter(([x, z]) => !set.has(k(x + CELL_FT, z)) || !set.has(k(x - CELL_FT, z)) || !set.has(k(x, z + CELL_FT)) || !set.has(k(x, z - CELL_FT)));
+    layer(cells, color, 0.1, 2); layer(rim, color, 0.38, 2);
+  };
+  band(r.spell, COLORS.spell);
+  band(r.ranged, COLORS.ranged);
   layer(r.strike, COLORS.strike, 0.42, 3);
   layer(r.move.map((m) => m.cell), COLORS.move, 0.45, 4);
   g.traverse((c) => { c.userData.role = 'marker'; });

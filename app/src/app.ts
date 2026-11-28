@@ -56,7 +56,7 @@ export interface EnteredFrom { parent: string; level: string; key: string; child
 import { Jiggle } from './render/jiggle';
 import { figureKey, tokenLook } from './render/tokenpiece';
 import { creatureById, figureFor, aliasFor, seenAs, statsOf, speedFtOf, colorOf } from './bestiary';
-import { playerFacing } from './core/identity';
+import { playerFacing, statusLine } from './core/identity';
 import { sightBlockers } from './core/light';
 import { idbGet, idbSet } from './state/idb';
 import { boundsInParent, compose, covBasisOf, grow, worldOfMiles, type Bounds, type Placement } from './core/frames';
@@ -250,7 +250,9 @@ export class App {
    *  Atomic: an open overtaken by a later one is dropped (its build freed) and changes nothing; one that fails (a
    *  scene that cannot be fetched offline) keeps the open map, its campaign and its save, and says so. Resolves to
    *  whether this map opened; it never rejects. */
-  async open(path: string, levelId?: string): Promise<boolean> {
+  /** `at`: a spot on the map (plan feet) the camera goes to at once instead of framing the whole map (a party pack's
+   *  placement): no flight, so a building under the old view cannot take the map back while the camera crosses it. */
+  async open(path: string, levelId?: string, at?: Vec2): Promise<boolean> {
     const seq = ++this.navSeq, c = campaignOf(path), switching = !this.cur || c.id !== this.campaign.id;
     this.cancelSwitch();
     // in the valley a map comes with the maps it hangs in (a building with its town), the root first; any of them the
@@ -296,7 +298,8 @@ export class App {
     // the Player Display's camera is the DM's (camera messages): it never frames a map it follows the DM onto
     const follow = this.mode === 'player' && !!prev;
     this.home = path; // the party's map (the camera alone never changes it)
-    this.activate(next, { levelId, frame: follow ? false : fly ? 'fly' : true });
+    this.activate(next, { levelId, frame: follow || at ? false : fly ? 'fly' : true });
+    if (at && !follow) { const d = Math.min(this.world.camera.position.distanceTo(this.world.controls.target), 66); this.world.moveTo(this.toWorld3(at[0], this.level.elevationFt, at[1]), d, false); }
     // it resolves when the camera has arrived (a glide across the valley), or at once
     if (fly) await this.world.settled();
     this.streamer.tick(); // what the camera has come to: the place left behind folds into its proxy
@@ -1109,6 +1112,8 @@ export class App {
     this.recompute();
     if (frame) this.frameLevel();
     this.onChange?.();
+    // the Player Display shows the floor the DM is on (owner, 2026-11-28: the TV reflects the DM's screen)
+    if (this.mode === 'dm') this.broadcast();
   }
 
   /** The height of the ground the land beyond the map is drawn at (the level that meets the open air). */
@@ -1292,11 +1297,13 @@ export class App {
     if (!sheet) return undefined;
     const spent = e && this.current?.token.id === tokenId ? e.movedFt : 0;
     const walls = this.effectiveWalls(), g = this.cur!.grid.levels[this.levelId];
-    return tacticalRange({ start: t.pos, speedFt: Math.max(0, sheet.speedFt - spent), reachFt: sheet.reachFt, rangeFt: sheet.rangeFt || undefined,
+    return tacticalRange({ start: t.pos, speedFt: Math.max(0, sheet.speedFt - spent), reachFt: sheet.reachFt, rangeFt: sheet.rangeFt || undefined, spellFt: sheet.spellFt || undefined,
       floor: g.floorPolygons.concat(this.level.rooms.map((r) => r.polygon)), moveBlockers: moveBlockers(walls), sightBlockers: sightBlockers(walls, revealSets(this.state, this.cur!.scene.location).secretWalls),
       occupied: this.tokensHere().filter((x) => x.id !== tokenId).map((x) => x.pos), origin: g.origin, rule: this.diagonalRule });
   }
-  diagonalRule: DiagonalRule = 'five';
+  /** The range overlay's diagonals (owner, 2026-11-28: squares must not read as a plain box): 5-10-5 unless the
+   *  device says 'five' (localStorage mistlab.rangeDiagonal). */
+  diagonalRule: DiagonalRule = (() => { try { return localStorage.getItem('mistlab.rangeDiagonal') === 'five' ? 'five' : 'five-ten-five'; } catch { return 'five-ten-five'; } })();
   private rangeMesh?: THREE.Group;
   private rangeFor?: RangeResult;
   /** Show the current combatant's ranges (per turn, in initiative only). */
@@ -1304,7 +1311,11 @@ export class App {
     if (this.rangeMesh) disposeTree(this.rangeMesh); this.rangeMesh = undefined; this.rangeFor = undefined;
     const cur = this.current;
     // In initiative the current combatant's ranges show every turn; outside it the helper shows the picked-up token's.
-    const tokenId = cur ? cur.token.id : this.rangeHelper && this.selected && !this.restricted ? this.selected : undefined;
+    // A character or a creature shows its ranges as soon as it is picked up (owner, 2026-11-28); the party's marker only
+    // with the helper asked for. The Player Display shows the ranges of the token the DM has picked up.
+    const sel = this.selected ? this.state.tokens.find((x) => x.id === this.selected) : undefined;
+    const helper = !!sel && (this.mode === 'player' || (!this.restricted && (this.rangeHelper || (this.autoRange && (sel.role === 'pc' || sel.role === 'creature')))));
+    const tokenId = cur ? cur.token.id : helper ? sel!.id : undefined;
     const tok = tokenId ? this.state.tokens.find((x) => x.id === tokenId) : undefined;
     if (!tok || tok.level !== this.levelId || this.renderMode === 'floorMask' || this.gridMode === 'hex') { this.world.invalidate(); return; }
     const r = this.rangeOf(tok.id); if (!r) return;
@@ -1345,13 +1356,17 @@ export class App {
   flashKey = '';
 
   /** Frame the camera on the party token. */
-  findParty(animate = true): void {
+  /** `keep`: the camera only slides over to the party, at the angle and distance it has (following a move: owner,
+   *  2026-11-28, "lets keep it consistent"); otherwise it also comes in close and squares to its rig. */
+  findParty(animate = true, keep = false): void {
     const t = this.party;
     if (!t || !this.cur) return;
     if (t.level !== this.levelId) this.setLevel(t.level);
     const l = this.level;
+    const off = this.world.camera.position.clone().sub(this.world.controls.target);
+    if (keep) { this.world.moveTo(this.toWorld3(t.pos[0], l.elevationFt, t.pos[1]), off.length(), animate, 0, off); return; }
     // Close working distance: the party's room and its neighbours fill the screen.
-    const dist = Math.min(this.world.camera.position.distanceTo(this.world.controls.target), 66); // ~same on-screen size as before at the wider 40° lens
+    const dist = Math.min(off.length(), 66); // ~same on-screen size as before at the wider 40° lens
     this.world.moveTo(this.toWorld3(t.pos[0], l.elevationFt, t.pos[1]), dist, animate);
   }
 
@@ -1387,6 +1402,51 @@ export class App {
   }
 
   /** A combatant moved: reveal the room it entered (players' side sees by its own light). */
+  /** Characters standing in their own tokens (a party pack's), on any map. */
+  get characters(): Token[] { return this.state.tokens.filter((t) => t.role === 'pc'); }
+  /** Bring every character's own token to this map and floor, round a spot (owner, 2026-11-28: play Death House with
+   *  the characters' miniatures). They take the nearest free floor squares they can walk to from it; the plain party
+   *  marker of this map is taken up, as a party pack's placement does. Not during a fight. */
+  bringCharacters(at: Vec2): number {
+    const pcs = this.characters;
+    if (!this.cur || !pcs.length) return 0;
+    if (this.encounter) { this.flashStatus('A fight is running: end it first.'); return 0; }
+    const loc = this.cur.scene.location, level = this.levelId, spot = this.snap(at);
+    const floor = this.cur.grid.levels[level].floorPolygons.concat(this.level.rooms.map((r) => r.polygon));
+    const walls = moveBlockers(this.effectiveWalls());
+    const taken = new Set(this.state.tokens.filter((t) => t.location === loc && t.level === level && t.role === 'creature').map((t) => `${t.pos[0]},${t.pos[1]}`));
+    const free: Vec2[] = [];
+    for (let ring = 0; ring < 8 && free.length < pcs.length; ring++) for (let dj = -ring; dj <= ring; dj++) for (let di = -ring; di <= ring; di++) {
+      if (Math.max(Math.abs(di), Math.abs(dj)) !== ring) continue;
+      const p: Vec2 = [spot[0] + di * 5, spot[1] + dj * 5];
+      if (taken.has(`${p[0]},${p[1]}`) || !floor.some((poly) => pointInPolygon(p, poly))) continue;
+      if (ring === 0 || canWalk(spot, p, walls, floor)) free.push(p);
+    }
+    // a spot too small for everyone (a porch behind closed doors): the rest take the nearest floor, walls or not, so
+    // no two share a square
+    for (let ring = 1; ring < 8 && free.length < pcs.length; ring++) for (let dj = -ring; dj <= ring; dj++) for (let di = -ring; di <= ring; di++) {
+      if (Math.max(Math.abs(di), Math.abs(dj)) !== ring) continue;
+      const p: Vec2 = [spot[0] + di * 5, spot[1] + dj * 5];
+      if (!taken.has(`${p[0]},${p[1]}`) && floor.some((poly) => pointInPolygon(p, poly)) && !free.some((f) => f[0] === p[0] && f[1] === p[1])) free.push(p);
+    }
+    pcs.forEach((t, i) => { t.location = loc; t.level = level; t.pos = free[i] ?? spot; });
+    this.state.tokens = this.state.tokens.filter((t) => !(t.location === loc && (t.role === 'party' || !t.role)));
+    this.select(null);
+    this.syncTokens();
+    for (const t of pcs) this.afterMemberMove(t);
+    this.commit();
+    return pcs.length;
+  }
+  /** Put one character's own token down here (the Add menu): its token anywhere else is taken up. */
+  placeCharacter(c: { id: string; name: string; color: string; size?: Token['size']; darkvisionFt?: number; light?: Token['light'] }, at: Vec2): void {
+    if (!this.cur) return;
+    const loc = this.cur.scene.location;
+    this.state.tokens = this.state.tokens.filter((t) => !(t.role === 'pc' && t.sheetId === c.id));
+    const t: Token = { id: `pc-${loc}-${c.id}`, name: c.name, location: loc, level: this.levelId, pos: this.snap(at), size: c.size ?? 'medium', darkvisionFt: c.darkvisionFt ?? 0, color: c.color, role: 'pc', sheetId: c.id };
+    if (c.light) t.light = { ...c.light };
+    this.state.tokens.push(t);
+    this.syncTokens(); this.afterMemberMove(t); this.commit(); this.refreshTokens();
+  }
   private afterMemberMove(t: Token): void {
     const room = this.roomAt(this.level, t.pos), loc = this.cur!.scene.location;
     if (this.autoReveal && room && !this.isRevealed(room.key)) this.state.reveals.push({ type: 'room', location: loc, key: room.key, mode: 'explored' });
@@ -1412,7 +1472,7 @@ export class App {
     const l = this.cur.scene.levels.find((x) => x.id === t.level)!;
     const room = this.roomAt(l, t.pos);
     if (room && this.autoReveal && !this.isRevealed(room.key)) this.state.reveals.push({ type: 'room', location: loc, key: room.key, mode: 'explored' });
-    if (this.follow) this.findParty(true);
+    if (this.follow) this.findParty(true, true);
   }
 
   /** Redraw the tokens and what they see (after the roster or the tokens changed outside a move). */
@@ -1461,7 +1521,7 @@ export class App {
         // side, a revealed one its own alias, never its real or sheet name.
         const f = playerFacing(t, { restricted: this.playersSide });
         if (f.visible) {
-          const lb = this.world.label(f.name ?? t.name, undefined, `token${t.role === 'creature' ? ' creature' : ''}${t.hidden ? ' hidden' : ''}`);
+          const lb = this.world.label(f.name ?? t.name, statusLine(t, { restricted: this.playersSide }), `token${t.role === 'creature' ? ' creature' : ''}${t.hidden ? ' hidden' : ''}`);
           lb.position.set(0, flat ? 2.2 : 7.2, 0); lb.element.style.setProperty('--tok', t.color); g.add(lb);
         }
       }
@@ -1819,7 +1879,42 @@ export class App {
   setDown(id: string, down: boolean): void { const t = this.state.tokens.find((x) => x.id === id); if (!t) return; if (down) t.down = true; else delete t.down; this.commit(); this.refreshTokens(); this.onChange?.(); }
   /** Turn a token's transformation on or off: a character's miniature wears its figure's transformed look. */
   setTransformed(id: string, on: boolean): void { const t = this.state.tokens.find((x) => x.id === id); if (!t) return; if (on) t.transformed = true; else delete t.transformed; this.commit(); this.refreshTokens(); this.onChange?.(); }
-  adjustHp(id: string, delta: number): void { const t = this.state.tokens.find((x) => x.id === id); if (!t?.hp) return; t.hp.cur = Math.max(0, Math.min(t.hp.max, t.hp.cur + delta)); this.commit(); this.onChange?.(); }
+  adjustHp(id: string, delta: number): void { const t = this.state.tokens.find((x) => x.id === id); if (!t?.hp) return; t.hp.cur = Math.max(0, Math.min(t.hp.max, t.hp.cur + delta)); this.commit(); this.refreshTokens(); this.onChange?.(); }
+  /** Give a token hit points, or change them (a character has none until the DM sets them). */
+  setHp(id: string, cur: number, max: number): void {
+    const t = this.state.tokens.find((x) => x.id === id); if (!t || t.role === 'party' || !(max > 0)) return;
+    t.hp = { cur: Math.max(0, Math.min(Math.round(max), Math.round(cur))), max: Math.round(max) };
+    this.commit(); this.refreshTokens(); this.onChange?.();
+  }
+  /** Mark or clear a condition on a token; its name tag shows it on both screens. */
+  toggleCondition(id: string, c: string): void {
+    const t = this.state.tokens.find((x) => x.id === id); if (!t || t.role === 'party') return;
+    const cs = new Set(t.conditions ?? []); if (cs.has(c)) cs.delete(c); else cs.add(c);
+    if (cs.size) t.conditions = [...cs]; else delete t.conditions;
+    this.commit(); this.refreshTokens(); this.onChange?.();
+  }
+  /** Another of the same creature on the nearest free square beside it: hidden or shown as it is, at full hit points. */
+  duplicateToken(id: string): Token | undefined {
+    const t = this.state.tokens.find((x) => x.id === id); if (!t || t.role !== 'creature' || !t.creatureId || !this.cur || t.level !== this.levelId) return undefined;
+    const floor = this.cur.grid.levels[t.level].floorPolygons.concat(this.level.rooms.map((r) => r.polygon));
+    const taken = new Set(this.tokensHere().map((x) => `${x.pos[0]},${x.pos[1]}`));
+    let at: Vec2 | undefined;
+    for (let ring = 1; ring < 6 && !at; ring++) for (let dj = -ring; dj <= ring && !at; dj++) for (let di = -ring; di <= ring && !at; di++) {
+      if (Math.max(Math.abs(di), Math.abs(dj)) !== ring) continue;
+      const p: Vec2 = [t.pos[0] + di * 5, t.pos[1] + dj * 5];
+      if (!taken.has(`${p[0]},${p[1]}`) && floor.some((poly) => pointInPolygon(p, poly))) at = p;
+    }
+    const n = this.addCreature(t.creatureId, at ?? t.pos, t.level); if (!n) return undefined;
+    if (t.playerName) n.playerName = t.playerName;
+    if (t.hp && n.hp) n.hp = { cur: t.hp.max, max: t.hp.max };
+    n.hidden = t.hidden;
+    this.syncTokens(); this.recompute(); this.commit(); this.onChange?.();
+    return n;
+  }
+  /** A right-click (no drag) on a token: the DM's menu for it (main.ts). */
+  onTokenMenu?: (id: string, x: number, y: number) => void;
+  /** The DM right-clicked the map, not a token: `at` is the floor spot (if any), `look` opens what is under the pointer. */
+  onMapMenu?: (at: Vec2 | null, x: number, y: number, look: () => void) => void;
   /** The sheet an initiative needs for a placed creature: one per creature kind, shared by every copy. */
   creatureSheet(t: Token): Sheet | undefined {
     const e = t.creatureId ? creatureById(t.creatureId) : undefined; if (!e) return undefined;
@@ -1832,7 +1927,9 @@ export class App {
   playerSees(t: Token): boolean { return t.role !== 'creature' || !t.hidden; }
   /** The range helper outside initiative: green and red squares for whichever token is picked up. */
   rangeHelper = false;
-  setRangeHelper(on: boolean): void { this.rangeHelper = on; this.refreshRange(); this.onChange?.(); }
+  /** A picked-up character or creature shows its ranges without being asked; the Reach button turns both off and on. */
+  autoRange = true;
+  setRangeHelper(on: boolean): void { this.rangeHelper = on; this.autoRange = on; this.refreshRange(); this.onChange?.(); }
   resetCampaign(): void { this.state = newCampaign(); this.ensureDefaultToken(); this.syncTokens(); this.commit(); }
 
   // ------------------------------------------------------------------ pointer: tokens, taps, brushes
@@ -1941,7 +2038,7 @@ export class App {
 
   private installPointer(): void {
     const el = this.world.renderer.domElement;
-    let drag: { kind: 'brush'; pts: Vec2[] } | { kind: 'tap'; x: number; y: number } | null = null;
+    let drag: { kind: 'brush'; pts: Vec2[] } | { kind: 'tap'; x: number; y: number } | { kind: 'move'; id: string; x: number; y: number; moved: boolean } | null = null;
     // A gesture with a second finger (a pinch, a twist) is never a tap, even where one finger stayed put: on a place's
     // name that would fly away mid-pinch.
     const down = new Set<number>(); let multi = false;
@@ -1954,6 +2051,10 @@ export class App {
       if (this.tool === 'brush-reveal' || this.tool === 'brush-fog') {
         const p = this.floorPoint(e);
         drag = { kind: 'brush', pts: p ? [p] : [] };
+      } else if (this.selected && !this.placing && this.overToken(e, this.selected)) {
+        // Highlight, then click and drag (owner, 2026-11-28): a press on the picked-up token carries it; a drag from
+        // anything else still pans, and a swipe from a token that is not picked up never moves it.
+        drag = { kind: 'move', id: this.selected, x: e.clientX, y: e.clientY, moved: false };
       } else {
         drag = { kind: 'tap', x: e.clientX, y: e.clientY };
         return; // let OrbitControls pan
@@ -1965,6 +2066,10 @@ export class App {
       if (!drag && this.selected && e.pointerType === 'mouse') return this.previewMove(e);
       if (!drag && this.tool === 'measure' && this.ruler && !this.ruler.b) { const fp2 = this.floorPoint(e); if (fp2) this.rulerTo([Math.round(fp2[0] * 2) / 2, Math.round(fp2[1] * 2) / 2]); }
       if (!drag && e.pointerType === 'mouse') { this.hoverEvt = e; if (!this.hoverRaf) this.hoverRaf = requestAnimationFrame(() => { this.hoverRaf = 0; if (this.hoverEvt) this.hover(this.hoverEvt); }); }
+      if (drag?.kind === 'move') {
+        if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+        drag.moved = true; this.previewMove(e); return;
+      }
       if (!drag || drag.kind === 'tap') return;
       const p = this.floorPoint(e);
       if (!p) return;
@@ -1983,6 +2088,16 @@ export class App {
       drag = null;
       this.world.controls.enabled = true;
       if (!d) return;
+      if (d.kind === 'move') {
+        if (e.type === 'pointercancel' || multi) { if (this.ghost) this.ghost.visible = false; this.world.invalidate(); return; }
+        if (!d.moved) { this.tap(e); return; } // a click on the picked-up token puts it down, as before
+        const p = this.floorPoint(e), id = d.id;
+        if (this.ghost) this.ghost.visible = false;
+        // the token stays picked up after a drag, so its ranges redraw from where it now stands and it can go again
+        if (p && this.selected === id && this.moveTokenTo(id, this.snap(p)) && this.state.tokens.some((x) => x.id === id && x.level === this.levelId)) this.select(id);
+        this.world.invalidate();
+        return;
+      }
       if (d.kind === 'brush') {
         if (d.pts.length) this.state.reveals.push({ type: 'brush', location: this.cur!.scene.location, level: this.levelId, mode: this.tool === 'brush-fog' ? 'fog' : 'reveal', r: 3, pts: d.pts.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]) });
         this.commit();
@@ -1992,9 +2107,32 @@ export class App {
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
+    // A right-click that did not drag (a right drag turns the camera): the DM's menu for the token under it, else what
+    // a tap on the thing there opens (its card: what it is, its notes, what can be done with it).
+    let rc: { x: number; y: number } | null = null, rcAt = 0;
+    const rcOpen = (e: PointerEvent): void => {
+      const hit = this.pick(e), fp = this.floorPoint(e);
+      const id = (hit && findUp(hit.object, 'tokenId') as string | undefined) || (fp && this.tokensHere().find((t) => Math.hypot(t.pos[0] - fp[0], t.pos[1] - fp[1]) <= baseRingFt(t.size) / 2 + 1)?.id);
+      rcAt = performance.now();
+      if (id && this.state.tokens.find((t) => t.id === id)?.role !== 'party') { this.onTokenMenu?.(id, e.clientX, e.clientY); return; }
+      const look = (): void => { if (this.tool === 'none' && !this.placing) this.tap(e, true); };
+      if (this.onMapMenu) this.onMapMenu(fp, e.clientX, e.clientY, look); else look();
+    };
+    const rcOk = (e: MouseEvent): boolean => this.mode === 'dm' && !this.restricted && !!this.cur && (!rc || Math.hypot(e.clientX - rc.x, e.clientY - rc.y) < 18);
+    el.addEventListener('pointerdown', (e) => { rc = e.button === 2 && e.pointerType !== 'touch' ? { x: e.clientX, y: e.clientY } : null; });
+    el.addEventListener('pointerup', (e) => { if (e.button === 2 && rc && rcOk(e)) rcOpen(e); });
+    // the browser's own right-click event too: where the release above never arrives (a pen, some touchpads, a frame)
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); if (performance.now() - rcAt > 400 && rc && rcOk(e)) rcOpen(e as PointerEvent); rc = null; });
   }
 
-  /** The token picked up for a move (tap it, then tap where it goes). */
+  /** Whether a pointer is over a token: its figure, or anywhere on its base ring (the figure is small from above). */
+  private overToken(e: PointerEvent, id: string): boolean {
+    const hit = this.pick(e);
+    if (hit && findUp(hit.object, 'tokenId') === id) return true;
+    const t = this.state.tokens.find((x) => x.id === id), fp = this.floorPoint(e);
+    return !!t && !!fp && t.level === this.levelId && Math.hypot(t.pos[0] - fp[0], t.pos[1] - fp[1]) <= baseRingFt(t.size) / 2 + 1;
+  }
+  /** The token picked up for a move (tap it, then tap where it goes, or drag it there). */
   selected: string | null = null;
   private selRing?: THREE.Mesh;
   private ghost?: THREE.Mesh;
@@ -2008,9 +2146,10 @@ export class App {
       this.jiggle.kick(t.id, 5, 1.5);
       const r = baseRingFt(t.size) * 0.31 + 0.6; ring.scale.setScalar(r); ghost.scale.setScalar(r);
       obj.add(ring);
-      this.setStatus(this.restricted ? 'Tap where the party goes' : 'Tap where it goes · tap the token again to cancel');
+      this.setStatus(this.restricted ? 'Tap where the party goes' : 'Drag it, or tap where it goes · tap the token again to cancel');
     } else this.setStatus('');
     if (!this.encounter) this.refreshRange();
+    this.sendSelect();
     this.onSelect?.(id);
     this.world.invalidate();
   }
@@ -2038,12 +2177,12 @@ export class App {
     return { north: -north, pxPerFt: px };
   }
   /** The current level as flat outlines for the minimap: floor, terrain (with its surface), rooms, walls, the party. */
-  plan(): { floor: Vec2[][]; terrain: { poly: Vec2[]; floor?: string }[]; rooms: Vec2[][]; walls: [Vec2, Vec2][]; party?: Vec2; north: [number, number] } | null {
+  plan(): { floor: Vec2[][]; terrain: { poly: Vec2[]; floor?: string }[]; rooms: Vec2[][]; known: boolean[]; pcs: { pos: Vec2; color: string }[]; walls: [Vec2, Vec2][]; party?: Vec2; north: [number, number] } | null {
     if (!this.cur) return null;
     const l = this.level, g = this.cur.grid.levels[l.id];
     const n = l.north ?? '-z', north: [number, number] = n === '+z' ? [0, 1] : n === '-x' ? [-1, 0] : n === '+x' ? [1, 0] : [0, -1];
     const party = this.tokensHere().find((t) => t.role === 'party');
-    return { floor: g.floorPolygons as Vec2[][], terrain: (l.terrain ?? []).map((t) => ({ poly: t.polygon as Vec2[], floor: t.floor })), rooms: l.rooms.map((r) => r.polygon as Vec2[]), walls: l.walls.map((w) => [w.a as Vec2, w.b as Vec2]), party: party?.pos, north };
+    return { floor: g.floorPolygons as Vec2[][], terrain: (l.terrain ?? []).map((t) => ({ poly: t.polygon as Vec2[], floor: t.floor })), rooms: l.rooms.map((r) => r.polygon as Vec2[]), known: l.rooms.map((r) => this.isRevealed(r.key)), pcs: this.tokensHere().filter((t) => t.role === 'pc').map((t) => ({ pos: t.pos, color: t.color })), walls: l.walls.map((w) => [w.a as Vec2, w.b as Vec2]), party: party?.pos, north };
   }
   /** Where the camera looks on the ground: the four screen corners dropped onto the level's floor plane (null where a corner sees sky). */
   cameraGround(): (Vec2 | null)[] {
@@ -2096,7 +2235,7 @@ export class App {
     this.jiggle.kick(id, 8, 3);
     if (id === this.party?.id) this.afterPartyMove();
     else if (this.encounter || t.role === 'pc') this.afterMemberMove(t);
-    else if (this.rangeHelper) this.refreshRange();
+    else if (this.rangeHelper || this.autoRange) this.refreshRange();
     this.commit();
     return true;
   }
@@ -2204,20 +2343,21 @@ export class App {
   }
 
   private lastTap = 0;
-  private tap(e: PointerEvent): void {
+  /** `look`: a right-click: only what the thing under the pointer opens; nothing is picked up, moved or placed. */
+  private tap(e: PointerEvent, look = false): void {
     // Moving is two deliberate taps: the token, then where it goes. A swipe never moves anyone.
     const tokHit = this.pick(e), fp = this.floorPoint(e);
     if (this.placing && !this.restricted) { if (fp) { this.addCreature(this.placing, fp); this.placed++; this.setStatus(`${this.placed} placed · tap for more · Esc to stop`); } return; }
     // a place over the valley: the world map's (fly there and open its map, or its card), else fly there
     // (a mouse's click comes with its own move, whose hover waits for the next frame: a tap the world map or a name
     // takes drops it, or it would show the place's tip again after the tap hid it, and keep it through the flight)
-    const pin = this.pinAt(e);
+    const pin = look ? null : this.pinAt(e);
     if (pin && this.onPinTap?.(pin.key, pin.path)) { this.dropHover(); return; }
-    const place = this.placeAt(e);
+    const place = look ? null : this.placeAt(e);
     if (place) { this.dropHover(); this.stage!.onPick?.(place.path); return; }
     // The figure is small from above: a tap anywhere on its base ring picks it up too.
     const tokId = (tokHit && findUp(tokHit.object, 'tokenId')) || (fp && this.tokensHere().filter((t) => this.playerSees(t) || !this.restricted).find((t) => Math.hypot(t.pos[0] - fp[0], t.pos[1] - fp[1]) <= baseRingFt(t.size) / 2 + 1)?.id);
-    if (tokId) {
+    if (tokId && !look) {
       const tk = this.state.tokens.find((x) => x.id === tokId)!;
       if (this.restricted && tk.role === 'creature') { // players may look, not move
         const en = tk.creatureId ? creatureById(tk.creatureId) : undefined, f = playerFacing(tk, { restricted: true });
@@ -2228,14 +2368,14 @@ export class App {
       if (this.encounter && this.restricted && cur && cur.token.id !== tokId) { this.flashStatus('Not your turn'); return; }
       this.select(this.selected === tokId ? null : tokId); return;
     }
-    if (this.selected) {
+    if (this.selected && !look) {
       const p = fp;
       if (p && this.moveTokenTo(this.selected, this.snap(p))) this.select(null);
       else if (!p) this.select(null);
       return;
     }
     const now = performance.now();
-    const dbl = now - this.lastTap < 320; this.lastTap = now;
+    const dbl = !look && now - this.lastTap < 320; if (!look) this.lastTap = now;
     if (dbl) { const p = this.floorPoint(e); const room = p && this.roomAt(this.level, p); if (room) { this.jumpTo(room.key); return; } }
     const hit = this.pick(e);
     if (this.view === 'players') {
@@ -2297,6 +2437,20 @@ export class App {
     this.channel.send({ kind: 'state', state: this.state, location: this.cur.path, level: this.levelId, from: this.enteredFrom?.child === this.cur.path ? this.enteredFrom : undefined, nested: this.nested, camLocked: this.lockPlayerCamera, look });
     this.channel.send({ kind: 'layout', grid: this.gridMode === 'hex' ? 'hex' : 'square', gridOn: this.gridMode !== 'off', lowWalls: this.lowWalls, cut: this.cutFt ?? undefined, fog: this.world.fogOn, nested: this.nested });
     this.sendCamera(true);
+    this.sendSelect();
+  }
+  /** Tell the display which token is picked up: one the players can see, else none. */
+  private sendSelect(): void {
+    if (this.mode !== 'dm') return;
+    const t = this.selected ? this.state.tokens.find((x) => x.id === this.selected) : undefined;
+    this.channel.send({ kind: 'select', id: t && this.playerSees(t) ? t.id : null });
+  }
+  /** On the display: the DM's picked-up token, re-applied after each state (the tokens are rebuilt). */
+  private displaySel: string | null = null;
+  private applyDisplaySel(): void {
+    const id = this.displaySel, t = id ? this.state.tokens.find((x) => x.id === id) : undefined;
+    const on = t && this.cur && t.location === this.cur.scene.location && t.level === this.levelId && this.playerSees(t) ? t.id : null;
+    if (on !== this.selected || on) this.select(on);
   }
   layoutChanged(): void { this.applySlider(); this.restyleGhosts(); this.broadcast(); }
   /** The ghosts follow what the active map would show (low or full walls; Players view hides interiors). */
@@ -2323,8 +2477,14 @@ export class App {
     this.displayPending = undefined;
   }
 
+  /** On the display: when the DM window was last heard from (0: never), for its "connected" marker. */
+  heardDm = 0;
+  /** On the display: ask the DM window for the state again (it answers every hello). */
+  helloDm(): void { if (this.mode === 'player') this.channel.send({ kind: 'hello' }); }
+  onHeardDm?: () => void;
   private async onMsg(m: Msg): Promise<void> {
     if (this.mode === 'dm') { if (m.kind === 'hello') this.broadcast(); return; }
+    if (m.kind !== 'hello') { this.heardDm = Date.now(); this.onHeardDm?.(); }
     if (m.kind === 'state') {
       const seq = ++this.displayStateSeq;
       // Even a message for the current map supersedes a pending open of another campaign.
@@ -2357,6 +2517,9 @@ export class App {
       this.syncStage(); // the places the players know, the party's marker
       if (this.levelId !== level) this.setLevel(level);
       else { this.syncTokens(); this.recompute(); }
+      this.applyDisplaySel();
+    } else if (m.kind === 'select') {
+      this.displaySel = m.id; if (this.cur) this.applyDisplaySel();
     } else if (m.kind === 'camera' && m.locked) {
       this.world.toAnchored(new THREE.Vector3(...m.pos), this.world.camera.position);
       this.world.toAnchored(new THREE.Vector3(...m.target), this.world.controls.target);

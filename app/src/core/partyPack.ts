@@ -18,7 +18,7 @@ export interface PartyCharacter {
   level?: number;
   color: string;
   size?: CreatureSize;
-  speedFt?: number; reachFt?: number; rangeFt?: number; darkvisionFt?: number; initMod?: number;
+  speedFt?: number; reachFt?: number; rangeFt?: number; spellFt?: number; darkvisionFt?: number; initMod?: number;
   /** A light the character carries or casts (bright and dim radius, feet). */
   light?: { bright: number; dim: number };
   /** A data URL (PNG / JPEG / WebP) for the round token. */
@@ -73,7 +73,7 @@ export function validatePartyPack(raw: unknown, ctx: PartyContext): { pack: Part
     if (typeof c.color !== 'string' || !HEX.test(c.color)) { err(`${c.name}: colour must be #rrggbb.`); continue; }
     const ch: PartyCharacter = { ...(c as unknown as PartyCharacter), id, name: c.name.trim() };
     if (ch.size && !SIZES.has(ch.size)) { warn(`${ch.name}: size ${ch.size} is unknown; medium is used.`); ch.size = 'medium'; }
-    for (const [k, lo, hi] of [['speedFt', 0, 200], ['reachFt', 0, 30], ['rangeFt', 0, 1000], ['darkvisionFt', 0, 300], ['initMod', -10, 20], ['level', 1, 20]] as const) {
+    for (const [k, lo, hi] of [['speedFt', 0, 200], ['reachFt', 0, 30], ['rangeFt', 0, 1000], ['spellFt', 0, 1000], ['darkvisionFt', 0, 300], ['initMod', -10, 20], ['level', 1, 20]] as const) {
       if (ch[k] !== undefined && !num(ch[k], lo, hi)) { warn(`${ch.name}: ${k} is out of range and was left at its default.`); delete ch[k]; }
     }
     if (ch.portrait !== undefined && (typeof ch.portrait !== 'string' || !PORTRAIT.test(ch.portrait))) { warn(`${ch.name}: the portrait is not a PNG, JPEG or WebP data URL; the token shows the colour only.`); delete ch.portrait; }
@@ -109,7 +109,7 @@ export function validatePartyPack(raw: unknown, ctx: PartyContext): { pack: Part
 
 /** The roster sheet a character becomes. */
 export function sheetOf(c: PartyCharacter): Sheet {
-  return { id: c.id, name: c.name, color: c.color, speedFt: c.speedFt ?? 30, reachFt: c.reachFt ?? 5, rangeFt: c.rangeFt ?? 0, initMod: c.initMod ?? 0,
+  return { id: c.id, name: c.name, color: c.color, speedFt: c.speedFt ?? 30, reachFt: c.reachFt ?? 5, rangeFt: c.rangeFt ?? 0, ...(c.spellFt ? { spellFt: c.spellFt } : {}), initMod: c.initMod ?? 0,
     size: c.size ?? 'medium', darkvisionFt: c.darkvisionFt ?? 0, kind: 'pc', player: c.player, level: c.level, portrait: c.portrait, figure: c.figure };
 }
 

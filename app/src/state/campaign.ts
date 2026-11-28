@@ -29,6 +29,8 @@ export interface Token {
   hidden?: boolean;
   playerName?: string;
   hp?: { cur: number; max: number };
+  /** Conditions the DM has marked on the token (Poisoned, Prone...): shown on its name tag, on the players' side too. */
+  conditions?: string[];
   /** Down: dead or dying. A character's miniature lies in its dead pose. */
   down?: boolean;
   /** Transformed: a character's miniature wears its figure's transformed look (kit/heroes.ts, `transform`). */
@@ -43,8 +45,10 @@ export interface Sheet {
   speedFt: number;
   /** Melee reach in feet (5 normally, 10 with a reach weapon). */
   reachFt: number;
-  /** Normal range of a ranged weapon or spell, 0 for none. */
+  /** Normal range of a ranged weapon, 0 for none. */
   rangeFt: number;
+  /** Range of the spell the character reaches for most (the green squares); absent or 0 for none. */
+  spellFt?: number;
   initMod: number;
   size: CreatureSize;
   darkvisionFt: number;
