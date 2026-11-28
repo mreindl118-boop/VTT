@@ -1035,7 +1035,7 @@ function drapeLong(up: THREE.Object3D, neck: THREE.Object3D, head: THREE.Object3
   // the surfaces it may lie on: the chest's and the neck's own parts, as triangles in the chest's frame, sorted into slabs
   // of height so that a level ray reads only the triangles that reach its height, and in each slab into bands across, so
   // that a ray cast from well in front or behind reads only the band it crosses in the slab's depth
-  const SH = 0.04 * s, NS = Math.max(1, Math.ceil((y1 - y0) / SH)), XB = 0.08 * s, NX = Math.ceil(2.4 * s / XB), tri: number[] = [];
+  const SH = 0.04 * s, NS = Math.max(1, Math.ceil((y1 - y0) / SH)), XB = 0.08 * s, NX = Math.ceil(2.4 * s / XB), tri: number[] = [], triY: number[] = [];
   const slab: number[][] = Array.from({ length: NS }, () => []), band: number[][][] = Array.from({ length: NS }, () => Array.from({ length: NX }, () => [])), deep = Array.from({ length: NS }, () => [Infinity, -Infinity]);
   const bx = (x: number) => Math.min(NX - 1, Math.max(0, Math.floor((x + 1.2 * s) / XB)));
   const toUpM = new THREE.Matrix4().copy(up.matrixWorld).invert(), m4 = new THREE.Matrix4(), v = new THREE.Vector3();
@@ -1050,6 +1050,7 @@ function drapeLong(up: THREE.Object3D, neck: THREE.Object3D, head: THREE.Object3
       const lo = Math.min(P[A + 1], P[B + 1], P[D + 1]), hi = Math.max(P[A + 1], P[B + 1], P[D + 1]);
       if (hi < y0 || lo > y1 || Math.min(Math.abs(P[A]), Math.abs(P[B]), Math.abs(P[D])) > 1.2 * s) continue;
       const t = tri.length; tri.push(P[A], P[A + 1], P[A + 2], P[B], P[B + 1], P[B + 2], P[D], P[D + 1], P[D + 2]);
+      triY.push(lo, hi);
       const b0 = bx(Math.min(P[A], P[B], P[D])), b1 = bx(Math.max(P[A], P[B], P[D])), zl = Math.min(P[A + 2], P[B + 2], P[D + 2]), zh = Math.max(P[A + 2], P[B + 2], P[D + 2]);
       for (let k = Math.max(0, Math.floor((lo - y0) / SH)); k <= Math.min(NS - 1, Math.floor((hi - y0) / SH)); k++) {
         slab[k].push(t); for (let b = b0; b <= b1; b++) band[k][b].push(t);
@@ -1060,8 +1061,10 @@ function drapeLong(up: THREE.Object3D, neck: THREE.Object3D, head: THREE.Object3
   // how far out the outermost surface lies along a level ray at height y from (0, y, oz) toward (dx, dz) (0 if nothing is
   // there), reading only what lies within `lim` of the ray's start; `slope` is then the cosine between the ray and the
   // face it meets there
-  const seen = new Int32Array(tri.length / 9); let stamp = 0, far = 0, slope = 1, lim = Infinity;
+  const seen = new Int32Array(tri.length / 9); const EPS = 1e-6 * s; let stamp = 0, far = 0, slope = 1, lim = Infinity;
   const meet = (i: number, y: number, oz: number, dx: number, dz: number) => {
+    // (a level ray meets only a triangle that reaches its height: told first, by the triangle's own span, with a hair's room)
+    const j = (i / 9) * 2; if (y < triY[j] - EPS || y > triY[j + 1] + EPS) return;
     const e1x = tri[i + 3] - tri[i], e1y = tri[i + 4] - tri[i + 1], e1z = tri[i + 5] - tri[i + 2], e2x = tri[i + 6] - tri[i], e2y = tri[i + 7] - tri[i + 1], e2z = tri[i + 8] - tri[i + 2];
     const px = -dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y, det = e1x * px + e1y * py + e1z * pz; if (Math.abs(det) < 1e-12) return;
     const tx = -tri[i], ty = y - tri[i + 1], tz = oz - tri[i + 2], u = (tx * px + ty * py + tz * pz) / det; if (u < 0 || u > 1) return;
@@ -1223,6 +1226,7 @@ function drapeLong(up: THREE.Object3D, neck: THREE.Object3D, head: THREE.Object3
     const r = Math.hypot(q.x, q.z), k = Math.floor((q.y - nLo) / NH); if (r < 1e-6 || !nSlab[k]) return 0;
     const dx = q.x / r, dz = q.z / r; let out = 0;
     for (const i of nSlab[k]) {
+      if (q.y < Math.min(nT[i + 1], nT[i + 4], nT[i + 7]) - 1e-6 * s || q.y > Math.max(nT[i + 1], nT[i + 4], nT[i + 7]) + 1e-6 * s) continue; // (as meet: only what reaches its height)
       const e1x = nT[i + 3] - nT[i], e1y = nT[i + 4] - nT[i + 1], e1z = nT[i + 5] - nT[i + 2], e2x = nT[i + 6] - nT[i], e2y = nT[i + 7] - nT[i + 1], e2z = nT[i + 8] - nT[i + 2];
       const px = -dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y, det = e1x * px + e1y * py + e1z * pz; if (Math.abs(det) < 1e-12) continue;
       const tx = -nT[i], ty = q.y - nT[i + 1], tz = -nT[i + 2], u = (tx * px + ty * py + tz * pz) / det; if (u < 0 || u > 1) continue;

@@ -138,8 +138,20 @@ export const browLift = (spec?: Pick<FaceSpec, 'foreheadH'>): number => 0.12 * M
 /** A shaped sphere's geometry with its repeated vertices (the seam, the poles) made one and its normals recomputed, so a
  *  smooth-shaded surface shows no line where the sphere was joined. Drops the sphere's own uv, which no shaped part uses. */
 export function weld(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  // (a plain sphere welds the same way every time: each one is welded once and copied after, known by how it was made
+  // and by its points as they stand, turned or not; every head is shaped from one, at rest, in battle and fallen)
+  const key = geo.type === 'SphereGeometry' ? sphereKey(geo) : undefined;
+  const had = key && WELDED.get(key); if (had) return had.clone();
   geo.deleteAttribute('normal'); geo.deleteAttribute('uv');
-  const w = mergeVertices(geo); w.computeVertexNormals(); return w;
+  const w = mergeVertices(geo); w.computeVertexNormals();
+  if (key) WELDED.set(key, w.clone());
+  return w;
+}
+const WELDED = new Map<string, THREE.BufferGeometry>();
+function sphereKey(geo: THREE.BufferGeometry): string {
+  const p = (geo.getAttribute('position') as THREE.BufferAttribute).array as Float32Array, u = new Uint32Array(p.buffer, p.byteOffset, p.length);
+  let a = 2166136261 >>> 0, b = 5381; for (let i = 0; i < u.length; i++) { a = Math.imul(a ^ u[i], 16777619) >>> 0; b = (Math.imul(b, 33) + u[i]) >>> 0; }
+  return `${JSON.stringify((geo as THREE.SphereGeometry).parameters)}:${u.length}:${a}:${b}`;
 }
 
 export function faceFeatures(spec0: FaceSpec, look: FaceLook): THREE.Group {
