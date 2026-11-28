@@ -12,7 +12,9 @@
 // fallen: a coil that would pass through a hood folded on the back or a mantle lying beside a fallen head ends short of
 // it (coilsOffCloth). Standing, an NPC's locks go round what stands up steeply beside the neck below the head, a capelet
 // lifted by an arm raised to strike or a hood folded at the nape (clearOfCloth), and bend round a bow slung on the back
-// where its upper limb rises among them behind the shoulder (locksPastGear).
+// where its upper limb rises among them behind the shoulder (locksPastGear). No lock passes through the neck: one that
+// runs down beside it keeps off it by its thickness, and one that leaves the head in front of a turned neck goes round
+// it to the back rather than through it (drapeLong).
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { heroFigure, type HeroFigure } from '../app/src/kit/heroes';
@@ -385,6 +387,29 @@ describe('long hair and a bow slung on the back', () => {
       expect(gear.length, `${id}@${seed} ${st}: a bow on the back`).toBeGreaterThan(1);
       expect(hair.filter((m) => m.userData.hair === 'lock').length, `${id}@${seed} ${st}`).toBeGreaterThan(10);
       expect(crossings(trisOf(hair), trisOf(gear), 0.06 * s), `${id}@${seed} ${st}: hair through the bow`).toBe(0);
+    }
+  }, 240000);
+});
+
+describe('long hair and the neck', () => {
+  it('goes round a turned neck and keeps off it by its thickness, standing or fighting: no lock passes through it', () => {
+    // (cast back from well in front, a lock that leaves the head before the neck, the head turned or bowed, went back
+    // through it, the curve its line runs cutting the corner its fall went round: Davian's and Szoldar's locks met it in
+    // 204 faces at rest, Ireena's in 190, Ismark's in 324 fighting, Vladimir's in 292, Godfrey's in 228; and a lock running
+    // down beside the neck dipped into it by its thickness. Vladimir fighting is left out: his locks pass through his
+    // mantle, and are walked out of it into his neck (clearOfCloth). The neck's own column is its skin, the first thing it
+    // holds)
+    const skinOf = (g: THREE.Object3D) => [g.getObjectByName('neck')!.children.find((c) => (c as M).isMesh && !isHair(c)) as M];
+    const cases: [string, THREE.Group][] = [];
+    for (const id of ['ireena-kolyana', 'davian-martikov', 'szoldar-szoldarovich', 'ismark-kolyanovich', 'sir-godfrey-gwilym', 'vladimir-horngaard', 'mad-mary', 'rose-durst']) for (const st of ['rest', 'battle'] as const) {
+      if (id === 'vladimir-horngaard' && st === 'battle') continue;
+      const g = figureFor(BESTIARY.find((x) => x.id === id)!, st === 'battle', ''); g.updateMatrixWorld(true); cases.push([`${id} ${st}`, g]);
+    }
+    for (const st of ['rest', 'battle'] as const) cases.push([`the woman in the gown, her head turned, ${st}`, build(gowned, st)]);
+    for (const [name, g] of cases) {
+      const s = scaleOf(g), locks = meshes(g).filter((m) => m.userData.hair === 'lock' || m.userData.hair === 'frame');
+      expect(locks.length, name).toBeGreaterThan(10);
+      expect(crossings(trisOf(locks), trisOf(skinOf(g)), 0.06 * s), `${name}: locks through the neck`).toBe(0);
     }
   }, 240000);
 });

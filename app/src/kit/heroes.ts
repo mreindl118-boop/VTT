@@ -1015,8 +1015,9 @@ function fewer(pts: THREE.Vector3[], tol: number): THREE.Vector3[] {
  *  fall in front of the shoulders to the collarbone and lie on what the chest wears there, cast from behind. Built in
  *  the chest's frame, so the hair falls along the body however the head is turned, and its tops still meet the head.
  *  Without long hair, what of a hairdo's own hair hangs from the head through what the body wears (`cloth`) is hung
- *  again over it the same way (below). `also`: more for the hair to lie on, wherever on the body it hangs (hairOver). */
-function drapeLong(up: THREE.Object3D, neck: THREE.Object3D, head: THREE.Object3D, s: number, cloth: M[] = [], also: M[] = []): void {
+ *  again over it the same way (below). `also`: more for the hair to lie on, wherever on the body it hangs (hairOver).
+ *  `laid`: the body is to be laid out on the floor (see offNeck, below). */
+function drapeLong(up: THREE.Object3D, neck: THREE.Object3D, head: THREE.Object3D, s: number, cloth: M[] = [], also: M[] = [], laid = false): void {
   const L = head.userData.long as LongHair | undefined; if (!L && !cloth.length) return;
   up.updateWorldMatrix(true, true);
   // (without long hair, a hairdo's own hair that hangs from the head and passes through what the body wears: below)
@@ -1196,11 +1197,70 @@ function drapeLong(up: THREE.Object3D, neck: THREE.Object3D, head: THREE.Object3
     line[n].copy(pts[pts.length - 1]); // (where it leaves the head, below the band, it falls from where it did)
     return fewer(line, 0.015 * s).map(toUp); // (as few points as keep its shape: fewer)
   };
+  // (a lock that runs down beside the neck keeps off its skin by as much as it is thick there. Cast from in front, it
+  // was not: the cast passed beside the neck too; and a lock that leaves the head in front of a turned neck, set back
+  // round it so, was carried back through it by the curve its line runs, which keeps only every other point of its
+  // fall. So the neck's own column, in the neck's frame and in slabs of height, is read out from the neck's middle toward
+  // each point of the lock's curve from where it leaves the head; where the curve lies closer than its thickness it is
+  // set out from the middle, cast out again over what it lies on (on a body standing; one to be laid out, `laid`, holds
+  // its neck too far from upright for the level cast, which threw such points back through it), and made to pass through
+  // the point set out, as through passes a curve over an edge)
+  const col = locks.length ? (neck.children.find((c) => (c as M).isMesh && !c.userData.hair) as M | undefined) : undefined, nT: number[] = [], nSlab: number[][] = [], NH = 0.04 * s;
+  const toNk = new THREE.Matrix4().copy(neck.matrixWorld).invert().multiply(up.matrixWorld), fromNk = toNk.clone().invert();
+  let nLo = Infinity, nHi = -Infinity;
+  if (col) {
+    const g = col.geometry, pos = g.getAttribute('position') as THREE.BufferAttribute, idx = g.index, mm = new THREE.Matrix4().copy(neck.matrixWorld).invert().multiply(col.matrixWorld), a = new THREE.Vector3();
+    const P = Array.from({ length: pos.count }, (_, i) => a.fromBufferAttribute(pos, i).applyMatrix4(mm).toArray());
+    for (const q of P) { nLo = Math.min(nLo, q[1]); nHi = Math.max(nHi, q[1]); }
+    for (let i = 0, n = idx ? idx.count : pos.count; i < n; i += 3) {
+      const t = nT.length; for (let j = 0; j < 3; j++) nT.push(...P[idx ? idx.getX(i + j) : i + j]);
+      const lo = Math.min(nT[t + 1], nT[t + 4], nT[t + 7]), hi = Math.max(nT[t + 1], nT[t + 4], nT[t + 7]);
+      for (let k = Math.floor((lo - nLo) / NH); k <= Math.floor((hi - nLo) / NH); k++) (nSlab[k] ??= []).push(t);
+    }
+  }
+  // (how far out from the neck's middle its skin lies, at q's height and toward q, in the neck's frame; 0 off the neck)
+  const skinAt = (q: THREE.Vector3) => {
+    const r = Math.hypot(q.x, q.z), k = Math.floor((q.y - nLo) / NH); if (r < 1e-6 || !nSlab[k]) return 0;
+    const dx = q.x / r, dz = q.z / r; let out = 0;
+    for (const i of nSlab[k]) {
+      const e1x = nT[i + 3] - nT[i], e1y = nT[i + 4] - nT[i + 1], e1z = nT[i + 5] - nT[i + 2], e2x = nT[i + 6] - nT[i], e2y = nT[i + 7] - nT[i + 1], e2z = nT[i + 8] - nT[i + 2];
+      const px = -dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y, det = e1x * px + e1y * py + e1z * pz; if (Math.abs(det) < 1e-12) continue;
+      const tx = -nT[i], ty = q.y - nT[i + 1], tz = -nT[i + 2], u = (tx * px + ty * py + tz * pz) / det; if (u < 0 || u > 1) continue;
+      const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x, w = (dx * qx + dz * qz) / det; if (w < 0 || u + w > 1) continue;
+      out = Math.max(out, (e2x * qx + e2y * qy + e2z * qz) / det);
+    }
+    return out;
+  };
+  const offNeck = (Q: THREE.Vector3[], B: THREE.Vector3) => {
+    if (!nT.length) return Q;
+    let from = 0, best = Infinity; Q.forEach((p, i) => { const d = p.distanceToSquared(B); if (d < best) { best = d; from = i; } });
+    for (let it = 0; it < 4; it++) {
+      const curve = new THREE.CatmullRomCurve3(Q), D = 8 * (Q.length - 1), len = curve.getLengths(D), add: [number, THREE.Vector3][] = []; let moved = false;
+      // (out to the skin, as thick as lockGeometry makes the lock there, and a little)
+      const need = (q: THREE.Vector3, u: number) => { const R = skinAt(q); if (!R) return 0; const t = len[Math.round(u * D)] / len[D]; return R + (r0 + (r1 - r0) * t) * (1 + 0.25 * Math.sin(Math.PI * t)) + 0.005 * s; };
+      for (let k = from; k < Q.length - 1; k++) {
+        // (finely along a long step: its fall's first step can carry a lock from beside the face round to behind the neck;
+        // a point of its own line is set out where it is)
+        let worst = 0.002 * s, at: THREE.Vector3 | undefined; const nj = Math.max(4, Math.ceil(Q[k].distanceTo(Q[k + 1]) / (0.02 * s)));
+        for (let j = k > from ? 0 : 1; j < nj; j++) {
+          const u = (k + j / nj) / (Q.length - 1), q = (j ? curve.getPoint(u) : Q[k].clone()).applyMatrix4(toNk); if (q.y < nLo || q.y > nHi) continue;
+          const r = Math.hypot(q.x, q.z), n = need(q, u); if (n - r <= (j ? worst : 0.002 * s)) continue;
+          q.set((q.x / r) * n, q.y, (q.z / r) * n).applyMatrix4(fromNk); if (!laid) setOut(q, behind, room);
+          if (j) { worst = n - r; at = q; } else { Q[k].copy(q); moved = true; }
+        }
+        if (at) add.push([k + 1, at]);
+      }
+      if (!add.length && !moved) break;
+      for (const [k, p] of add.reverse()) Q.splice(k, 0, p);
+    }
+    return Q;
+  };
   for (const l of locks) {
     const B = l.P[l.P.length - 1], path = fall(B, l.len * s, drift(l, B), behind, room, { over: true }), P = onHead(l.pts, r0, r1, path);
     let Q = through([...P, ...every2(path)], P.length - 1, behind, room);
     // (a lock that swells over an earring is first taken finely along its line, so that it swells smoothly)
     if (drops.length && Q.some((p) => swell(p.clone(), 0.6 * r0))) { const curve = new THREE.CatmullRomCurve3(Q); Q = curve.getSpacedPoints(Math.ceil(curve.getLength() / (0.025 * s))); for (const p of Q) swell(p, 0.6 * r0); }
+    Q = offNeck(Q, B); // (off the neck by its thickness: above)
     const m = sm(lockGeometry(Q, r0, r1, 0.5, 6), l.c, true); m.userData.hair = 'lock'; m.userData.free = freeFrom(Q, B); m.userData.r = [r0, r1]; up.add(m);
   }
   // the sheet under the locks behind: a line down from under each inner lock's foot (the first layer's, from behind one ear
@@ -4644,7 +4704,7 @@ export function heroFigure(f: HeroFigure, size: CreatureSize = 'medium', state: 
     const q = up.worldToLocal(p); q.z += 0.35 * s; q.y += 0.15 * s; glowAt(up, q, 0.24);
   }
   drapeBraids(up, neck, head, s, P.lie);
-  { const cloth: M[] = []; body.traverse((o) => { const m = o as M; if (m.isMesh && (o.userData.garment || o.userData.cloth) && !(m.material as THREE.Material).transparent) cloth.push(m); }); drapeLong(up, neck, head, s, cloth); }
+  { const cloth: M[] = []; body.traverse((o) => { const m = o as M; if (m.isMesh && (o.userData.garment || o.userData.cloth) && !(m.material as THREE.Material).transparent) cloth.push(m); }); drapeLong(up, neck, head, s, cloth, [], !!laid); }
   underBands(head, up, s);
   clearOfWings(head, up, s);
   // (and out of the cloth it wears: a curl ends short of it, and a lock goes round it below the head, clearOfCloth; on a
