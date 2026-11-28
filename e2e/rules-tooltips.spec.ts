@@ -352,7 +352,7 @@ const LINKS: [string, string][] = [
 ];
 const STRUCTURAL = new Set(['check', 'dice', 'area', 'person', 'pageref', 'creature']);
 
-test('every kind: a 400 ms hover (desktop) or one tap (iPad, phone) opens a card inside the viewport, clear of its link, with its emblem, kicker and source; Esc and an outside tap close it', async ({ page }, info) => {
+test('every kind: a hover (desktop) or one tap (iPad, phone) opens a card inside the viewport, clear of its link, with its emblem, kicker and source; Esc and an outside tap close it', async ({ page }, info) => {
   test.setTimeout(120_000);
   const touch = info.project.name !== 'chromium';
   await boot(page, 'appB/death-house');
