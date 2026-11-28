@@ -50,6 +50,8 @@ function crossesInterior(p: Vec2, q: Vec2, a: Vec2, b: Vec2): boolean {
 
 export function tacticalRange(inp: RangeInput): RangeResult {
   const origin = inp.origin ?? [0, 0], rule = inp.rule ?? 'five';
+  // grid distance in squares between two cells by the diagonal rule (5-10-5: every second diagonal counts double)
+  const gridDist = (di: number, dj: number): number => { const a = Math.abs(di), b = Math.abs(dj); return Math.max(a, b) + (rule === 'five-ten-five' ? Math.floor(Math.min(a, b) / 2) : 0); };
   const centre = (c: Cell) => squareCellCenter(c, origin);
   const at = (p: Vec2): Cell => ({ i: Math.floor((p[0] - origin[0]) / CELL_FT), j: Math.floor((p[1] - origin[1]) / CELL_FT) });
   const onFloor = (p: Vec2) => inp.floor.some((poly) => pointInPolygon(p, poly));
@@ -97,7 +99,7 @@ export function tacticalRange(inp: RangeInput): RangeResult {
   const reachCells = Math.round(inp.reachFt / CELL_FT);
   if (reachCells > 0) for (const b of best.values()) for (let dj = -reachCells; dj <= reachCells; dj++) for (let di = -reachCells; di <= reachCells; di++) {
     const n: Cell = { i: b.cell.i + di, j: b.cell.j + dj }, nk = key(n);
-    if ((!di && !dj) || moveKeys.has(nk) || strikeK.has(nk)) continue;
+    if ((!di && !dj) || moveKeys.has(nk) || strikeK.has(nk) || gridDist(di, dj) > reachCells) continue;
     const pn = centre(n);
     if (!onFloor(pn) || blocked(centre(b.cell), pn)) continue;
     strikeK.add(nk); strike.push(pn);
@@ -120,7 +122,7 @@ export function tacticalRange(inp: RangeInput): RangeResult {
       if (!onFloor(pn)) continue;
       // nearest reachable cell by grid distance, then a line-of-sight check from it
       let nearest: Cell | undefined, nd = Infinity;
-      for (const c of cells) { const d = Math.max(Math.abs(c.i - i), Math.abs(c.j - j)); if (d < nd) { nd = d; nearest = c; } }
+      for (const c of cells) { const d = gridDist(c.i - i, c.j - j); if (d < nd) { nd = d; nearest = c; } }
       if (!nearest || nd > r) continue;
       const from = centre(nearest);
       if (inp.sightBlockers.some((w) => crossesInterior(from, pn, w.a, w.b))) continue;

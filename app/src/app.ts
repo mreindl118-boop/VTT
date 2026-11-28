@@ -1301,7 +1301,9 @@ export class App {
       floor: g.floorPolygons.concat(this.level.rooms.map((r) => r.polygon)), moveBlockers: moveBlockers(walls), sightBlockers: sightBlockers(walls, revealSets(this.state, this.cur!.scene.location).secretWalls),
       occupied: this.tokensHere().filter((x) => x.id !== tokenId).map((x) => x.pos), origin: g.origin, rule: this.diagonalRule });
   }
-  diagonalRule: DiagonalRule = 'five';
+  /** The range overlay's diagonals (owner, 2026-11-28: squares must not read as a plain box): 5-10-5 unless the
+   *  device says 'five' (localStorage mistlab.rangeDiagonal). */
+  diagonalRule: DiagonalRule = (() => { try { return localStorage.getItem('mistlab.rangeDiagonal') === 'five' ? 'five' : 'five-ten-five'; } catch { return 'five-ten-five'; } })();
   private rangeMesh?: THREE.Group;
   private rangeFor?: RangeResult;
   /** Show the current combatant's ranges (per turn, in initiative only). */
@@ -1434,6 +1436,16 @@ export class App {
     for (const t of pcs) this.afterMemberMove(t);
     this.commit();
     return pcs.length;
+  }
+  /** Put one character's own token down here (the Add menu): its token anywhere else is taken up. */
+  placeCharacter(c: { id: string; name: string; color: string; size?: Token['size']; darkvisionFt?: number; light?: Token['light'] }, at: Vec2): void {
+    if (!this.cur) return;
+    const loc = this.cur.scene.location;
+    this.state.tokens = this.state.tokens.filter((t) => !(t.role === 'pc' && t.sheetId === c.id));
+    const t: Token = { id: `pc-${loc}-${c.id}`, name: c.name, location: loc, level: this.levelId, pos: this.snap(at), size: c.size ?? 'medium', darkvisionFt: c.darkvisionFt ?? 0, color: c.color, role: 'pc', sheetId: c.id };
+    if (c.light) t.light = { ...c.light };
+    this.state.tokens.push(t);
+    this.syncTokens(); this.afterMemberMove(t); this.commit(); this.refreshTokens();
   }
   private afterMemberMove(t: Token): void {
     const room = this.roomAt(this.level, t.pos), loc = this.cur!.scene.location;
@@ -1901,6 +1913,8 @@ export class App {
   }
   /** A right-click (no drag) on a token: the DM's menu for it (main.ts). */
   onTokenMenu?: (id: string, x: number, y: number) => void;
+  /** The DM right-clicked the map, not a token: `at` is the floor spot (if any), `look` opens what is under the pointer. */
+  onMapMenu?: (at: Vec2 | null, x: number, y: number, look: () => void) => void;
   /** The sheet an initiative needs for a placed creature: one per creature kind, shared by every copy. */
   creatureSheet(t: Token): Sheet | undefined {
     const e = t.creatureId ? creatureById(t.creatureId) : undefined; if (!e) return undefined;
@@ -2095,16 +2109,20 @@ export class App {
     el.addEventListener('pointercancel', end);
     // A right-click that did not drag (a right drag turns the camera): the DM's menu for the token under it, else what
     // a tap on the thing there opens (its card: what it is, its notes, what can be done with it).
-    let rc: { x: number; y: number } | null = null;
-    el.addEventListener('pointerdown', (e) => { rc = e.button === 2 && e.pointerType !== 'touch' ? { x: e.clientX, y: e.clientY } : null; });
-    el.addEventListener('pointerup', (e) => {
-      const d = rc; rc = null;
-      if (!d || e.button !== 2 || this.mode !== 'dm' || this.restricted || !this.cur || Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 18) return;
+    let rc: { x: number; y: number } | null = null, rcAt = 0;
+    const rcOpen = (e: PointerEvent): void => {
       const hit = this.pick(e), fp = this.floorPoint(e);
       const id = (hit && findUp(hit.object, 'tokenId') as string | undefined) || (fp && this.tokensHere().find((t) => Math.hypot(t.pos[0] - fp[0], t.pos[1] - fp[1]) <= baseRingFt(t.size) / 2 + 1)?.id);
-      if (id) { if (this.state.tokens.find((t) => t.id === id)?.role !== 'party') this.onTokenMenu?.(id, e.clientX, e.clientY); return; }
-      if (this.tool === 'none' && !this.placing) this.tap(e, true);
-    });
+      rcAt = performance.now();
+      if (id && this.state.tokens.find((t) => t.id === id)?.role !== 'party') { this.onTokenMenu?.(id, e.clientX, e.clientY); return; }
+      const look = (): void => { if (this.tool === 'none' && !this.placing) this.tap(e, true); };
+      if (this.onMapMenu) this.onMapMenu(fp, e.clientX, e.clientY, look); else look();
+    };
+    const rcOk = (e: MouseEvent): boolean => this.mode === 'dm' && !this.restricted && !!this.cur && (!rc || Math.hypot(e.clientX - rc.x, e.clientY - rc.y) < 18);
+    el.addEventListener('pointerdown', (e) => { rc = e.button === 2 && e.pointerType !== 'touch' ? { x: e.clientX, y: e.clientY } : null; });
+    el.addEventListener('pointerup', (e) => { if (e.button === 2 && rc && rcOk(e)) rcOpen(e); });
+    // the browser's own right-click event too: where the release above never arrives (a pen, some touchpads, a frame)
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); if (performance.now() - rcAt > 400 && rc && rcOk(e)) rcOpen(e as PointerEvent); rc = null; });
   }
 
   /** Whether a pointer is over a token: its figure, or anywhere on its base ring (the figure is small from above). */
