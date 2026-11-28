@@ -803,3 +803,5 @@ svg.e { width: 22px; height: 22px; fill: currentColor; flex: none; }
 .tokmenu .tm-conds button[aria-pressed="true"] { background: #7a1f2b; color: #fff; border-color: #7a1f2b; }
 
 .display-back { right: auto; left: 12px; }
+
+.build-stamp { position: fixed; left: 8px; bottom: 6px; z-index: 5; font: 600 11px/1 system-ui, sans-serif; color: #fff; background: rgba(20,18,24,.6); padding: 4px 7px; border-radius: 6px; pointer-events: none; }

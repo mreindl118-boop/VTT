@@ -13,7 +13,7 @@ export default defineConfig({
   root: resolve(root, 'app'),
   publicDir: resolve(root, 'app/public'),
   base: './',
-  define: { __APP_VERSION__: JSON.stringify(version), __WHATS_NEW__: JSON.stringify(whatsNew) },
+  define: { __APP_VERSION__: JSON.stringify(version), __WHATS_NEW__: JSON.stringify(whatsNew), __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
   server: { host: true, fs: { allow: [root] } },
   build: { outDir: resolve(root, 'dist'), emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 1200 },
   resolve: { alias: { '@core': resolve(root, 'app/src/core'), '@manifests': resolve(root, 'manifests'), '@locations': resolve(root, 'locations') } },

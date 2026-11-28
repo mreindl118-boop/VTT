@@ -107,7 +107,20 @@ if (mode === 'dm') {
   bookLink();
 }
 
-if ('serviceWorker' in navigator && import.meta.env.PROD && !q.has('nosw')) {
+// Inside a frame (a hosted page that is republished often) no worker is kept: a cached copy there hides new builds.
+const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
+if (framed && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => void r.unregister())).catch(() => {});
+  try { void caches.keys().then((ks) => ks.filter((k) => /^mistlab-v\d+$/.test(k)).forEach((k) => void caches.delete(k))).catch(() => {}); } catch { /* no cache storage */ }
+}
+if (mode === 'dm') {
+  // which build this is, in plain sight: a reload that changes nothing shows here
+  const stamp = document.createElement('div');
+  stamp.className = 'build-stamp';
+  stamp.textContent = `Build ${new Date(__BUILD_TIME__).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`;
+  document.body.append(stamp);
+}
+if ('serviceWorker' in navigator && import.meta.env.PROD && !q.has('nosw') && !framed) {
   addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
   // Help's attribution chunk is tiny and lazy: fetch it once the worker is in control, so it is cached for offline play.
   void navigator.serviceWorker.ready.then(() => setTimeout(() => void import('./books/attribution').catch(() => {}), 4000));
