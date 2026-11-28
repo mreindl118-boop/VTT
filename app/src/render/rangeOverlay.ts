@@ -30,8 +30,15 @@ export function buildRangeOverlay(r: RangeResult, elevationFt: number): THREE.Gr
     m.renderOrder = order; m.userData.role = 'marker';
     g.add(m);
   };
-  layer(r.spell, COLORS.spell, 0.26, 2);
-  layer(r.ranged, COLORS.ranged, 0.3, 2);
+  // A weapon's or a spell's reach covers a great deal of floor (120 ft is most of a village): it is a faint wash with
+  // its rim drawn strongly, so the map still reads under it.
+  const band = (cells: [number, number][], color: string) => {
+    const k = (x: number, z: number) => `${x},${z}`, set = new Set(cells.map(([x, z]) => k(x, z)));
+    const rim = cells.filter(([x, z]) => !set.has(k(x + CELL_FT, z)) || !set.has(k(x - CELL_FT, z)) || !set.has(k(x, z + CELL_FT)) || !set.has(k(x, z - CELL_FT)));
+    layer(cells, color, 0.1, 2); layer(rim, color, 0.38, 2);
+  };
+  band(r.spell, COLORS.spell);
+  band(r.ranged, COLORS.ranged);
   layer(r.strike, COLORS.strike, 0.42, 3);
   layer(r.move.map((m) => m.cell), COLORS.move, 0.45, 4);
   g.traverse((c) => { c.userData.role = 'marker'; });

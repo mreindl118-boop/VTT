@@ -250,7 +250,9 @@ export class App {
    *  Atomic: an open overtaken by a later one is dropped (its build freed) and changes nothing; one that fails (a
    *  scene that cannot be fetched offline) keeps the open map, its campaign and its save, and says so. Resolves to
    *  whether this map opened; it never rejects. */
-  async open(path: string, levelId?: string): Promise<boolean> {
+  /** `at`: a spot on the map (plan feet) the camera goes to at once instead of framing the whole map (a party pack's
+   *  placement): no flight, so a building under the old view cannot take the map back while the camera crosses it. */
+  async open(path: string, levelId?: string, at?: Vec2): Promise<boolean> {
     const seq = ++this.navSeq, c = campaignOf(path), switching = !this.cur || c.id !== this.campaign.id;
     this.cancelSwitch();
     // in the valley a map comes with the maps it hangs in (a building with its town), the root first; any of them the
@@ -296,7 +298,8 @@ export class App {
     // the Player Display's camera is the DM's (camera messages): it never frames a map it follows the DM onto
     const follow = this.mode === 'player' && !!prev;
     this.home = path; // the party's map (the camera alone never changes it)
-    this.activate(next, { levelId, frame: follow ? false : fly ? 'fly' : true });
+    this.activate(next, { levelId, frame: follow || at ? false : fly ? 'fly' : true });
+    if (at && !follow) { const d = Math.min(this.world.camera.position.distanceTo(this.world.controls.target), 66); this.world.moveTo(this.toWorld3(at[0], this.level.elevationFt, at[1]), d, false); }
     // it resolves when the camera has arrived (a glide across the valley), or at once
     if (fly) await this.world.settled();
     this.streamer.tick(); // what the camera has come to: the place left behind folds into its proxy
@@ -1393,6 +1396,41 @@ export class App {
   }
 
   /** A combatant moved: reveal the room it entered (players' side sees by its own light). */
+  /** Characters standing in their own tokens (a party pack's), on any map. */
+  get characters(): Token[] { return this.state.tokens.filter((t) => t.role === 'pc'); }
+  /** Bring every character's own token to this map and floor, round a spot (owner, 2026-11-28: play Death House with
+   *  the characters' miniatures). They take the nearest free floor squares they can walk to from it; the plain party
+   *  marker of this map is taken up, as a party pack's placement does. Not during a fight. */
+  bringCharacters(at: Vec2): number {
+    const pcs = this.characters;
+    if (!this.cur || !pcs.length) return 0;
+    if (this.encounter) { this.flashStatus('A fight is running: end it first.'); return 0; }
+    const loc = this.cur.scene.location, level = this.levelId, spot = this.snap(at);
+    const floor = this.cur.grid.levels[level].floorPolygons.concat(this.level.rooms.map((r) => r.polygon));
+    const walls = moveBlockers(this.effectiveWalls());
+    const taken = new Set(this.state.tokens.filter((t) => t.location === loc && t.level === level && t.role === 'creature').map((t) => `${t.pos[0]},${t.pos[1]}`));
+    const free: Vec2[] = [];
+    for (let ring = 0; ring < 8 && free.length < pcs.length; ring++) for (let dj = -ring; dj <= ring; dj++) for (let di = -ring; di <= ring; di++) {
+      if (Math.max(Math.abs(di), Math.abs(dj)) !== ring) continue;
+      const p: Vec2 = [spot[0] + di * 5, spot[1] + dj * 5];
+      if (taken.has(`${p[0]},${p[1]}`) || !floor.some((poly) => pointInPolygon(p, poly))) continue;
+      if (ring === 0 || canWalk(spot, p, walls, floor)) free.push(p);
+    }
+    // a spot too small for everyone (a porch behind closed doors): the rest take the nearest floor, walls or not, so
+    // no two share a square
+    for (let ring = 1; ring < 8 && free.length < pcs.length; ring++) for (let dj = -ring; dj <= ring; dj++) for (let di = -ring; di <= ring; di++) {
+      if (Math.max(Math.abs(di), Math.abs(dj)) !== ring) continue;
+      const p: Vec2 = [spot[0] + di * 5, spot[1] + dj * 5];
+      if (!taken.has(`${p[0]},${p[1]}`) && floor.some((poly) => pointInPolygon(p, poly)) && !free.some((f) => f[0] === p[0] && f[1] === p[1])) free.push(p);
+    }
+    pcs.forEach((t, i) => { t.location = loc; t.level = level; t.pos = free[i] ?? spot; });
+    this.state.tokens = this.state.tokens.filter((t) => !(t.location === loc && (t.role === 'party' || !t.role)));
+    this.select(null);
+    this.syncTokens();
+    for (const t of pcs) this.afterMemberMove(t);
+    this.commit();
+    return pcs.length;
+  }
   private afterMemberMove(t: Token): void {
     const room = this.roomAt(this.level, t.pos), loc = this.cur!.scene.location;
     if (this.autoReveal && room && !this.isRevealed(room.key)) this.state.reveals.push({ type: 'room', location: loc, key: room.key, mode: 'explored' });

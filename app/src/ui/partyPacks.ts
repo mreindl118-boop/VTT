@@ -118,10 +118,13 @@ export async function applyPack(app: App, pack: PartyPack, opt: { roster: boolea
   }
   app.commit();
   if (opt.place && p && builtPaths.has(p.scene)) {
-    if (app.cur?.path !== p.scene) { try { localStorage.setItem('mistlab.scene', p.scene); } catch { /* no storage */ } await app.open(p.scene, p.level); }
+    // The camera goes straight to where the party stands: a flight that framed the whole map would, in the valley,
+    // cross a building inside it (Death House in the village) and that building would take the map back.
+    const spot = Object.values(p.at)[0] as Vec2 | undefined;
+    if (app.cur?.path !== p.scene) { try { localStorage.setItem('mistlab.scene', p.scene); } catch { /* no storage */ } await app.open(p.scene, p.level, spot); }
     else app.refreshTokens();
+    if (app.cur?.path === p.scene) app.findParty(false);
     app.layoutChanged();
-    app.findParty(true);
   } else app.refreshTokens();
   app.setStatus(`Party: ${res.added} added, ${res.updated} updated${res.removedDefaults ? `, ${res.removedDefaults} starting sheets removed` : ''}${res.placed ? ` · ${res.placed} standing on ${p!.scene}` : ''}`);
   return true;
