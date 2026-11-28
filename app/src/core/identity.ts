@@ -52,3 +52,19 @@ export function turnView(e: Encounter, tokens: Token[], roster: Sheet[], ctx: Fa
   }
   return { order, round: e.round, current };
 }
+
+/** The conditions a DM can mark on a token: the fifteen of the rules (2014 and 2024 share the names), then two table
+ *  marks. */
+export const CONDITIONS = ['Blinded', 'Charmed', 'Deafened', 'Exhaustion', 'Frightened', 'Grappled', 'Incapacitated', 'Invisible', 'Paralyzed', 'Petrified', 'Poisoned', 'Prone', 'Restrained', 'Stunned', 'Unconscious', 'Concentrating', 'Marked'] as const;
+
+/** The line under a token's name: its conditions and its health. The players' side reads a health word for a creature
+ *  (Bloodied at half its hit points or less, Down at none), never its numbers; a character's own numbers show on both
+ *  sides. Nothing to say: undefined. */
+export function statusLine(t: Token, ctx: FacingCtx): string | undefined {
+  const parts: string[] = [...(t.conditions ?? [])];
+  const hp = t.hp, down = !!t.down || (!!hp && hp.cur <= 0);
+  if (down) parts.push('Down');
+  else if (hp && hp.cur * 2 <= hp.max) parts.push('Bloodied');
+  if (hp && (!ctx.restricted || t.role !== 'creature')) parts.push(`${hp.cur}/${hp.max}`);
+  return parts.length ? parts.join(' · ') : undefined;
+}

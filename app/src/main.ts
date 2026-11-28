@@ -13,6 +13,7 @@ import { openBestiary } from './ui/bestiary';
 import { markSeen, seenThisVersion, showWhatsNew } from './ui/whatsnew';
 import { creatureById, seenAs } from './bestiary';
 import { openEncounterSheet, turnBar } from './ui/encounter';
+import { CONDITIONS } from './core/identity';
 import { ICON } from './ui/icons';
 import { booksUi, openLibrary } from './ui/library';
 import { ViewSlider } from './ui/viewSlider';
@@ -598,6 +599,45 @@ function buildDmUi(): void {
     menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`; menu.style.top = `${Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8))}px`;
     menu.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('button'); if (!b) return; items[Number(b.dataset.i)].act(); closeMenu(); refresh(); });
     ui.appendChild(menu);
+  };
+
+  // A right-click on a token (DM): what can be done with it, without picking it up first.
+  app.onTokenMenu = (id, x, y) => {
+    const t = app.state.tokens.find((k) => k.id === id); if (!t) return;
+    closeMenu(); tips!.closeAll();
+    const cre = t.role === 'creature', has = new Set(t.conditions ?? []);
+    const m = document.createElement('div');
+    m.className = 'tapmenu page tokmenu';
+    const btn = (a: string, label: string, icon = '', cls = '') => `<button data-a="${a}"${cls ? ` class="${cls}"` : ''}>${icon}<span>${esc(label)}</span></button>`;
+    m.innerHTML = `<header><b>${esc(t.name)}</b>${t.hidden && cre ? '<span class="tag">Hidden</span>' : ''}</header>
+      ${t.hp ? `<div class="tm-hp"><button data-hp="-5">−5</button><button data-hp="-1">−1</button><b>${t.hp.cur}/${t.hp.max} hp</b><button data-hp="1">+1</button><button data-hp="5">+5</button></div>` : ''}
+      ${btn('hp', t.hp ? 'Set hit points…' : 'Give hit points…')}
+      ${cre ? btn('reveal', t.hidden ? 'Reveal to players' : 'Hide from players', t.hidden ? ICON.eye : ICON.eyeOff) : ''}
+      ${btn('down', t.down ? 'Stand up' : 'Down (dead or dying)')}
+      ${cre ? btn('dup', 'Duplicate', ICON.token) : ''}
+      ${cre && !app.encounter ? btn('init', 'Initiative', ICON.swords) : ''}
+      <div class="tm-conds" role="group" aria-label="Conditions">${CONDITIONS.map((c) => `<button data-c="${c}" aria-pressed="${has.has(c)}">${c}</button>`).join('')}</div>
+      ${cre ? btn('remove', 'Delete', ICON.close, 'danger') : ''}`;
+    ui.appendChild(m); menu = m;
+    m.style.left = `${Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8))}px`; m.style.top = `${Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8))}px`;
+    m.addEventListener('contextmenu', (e) => e.preventDefault());
+    m.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('button'); if (!b) return;
+      // hit points and conditions keep the menu open: several in a row is the common case
+      if (b.dataset.hp) { app.adjustHp(id, Number(b.dataset.hp)); const k = app.state.tokens.find((q) => q.id === id); const lab = m.querySelector('.tm-hp b'); if (k?.hp && lab) lab.textContent = `${k.hp.cur}/${k.hp.max} hp`; renderTokPanel(); return; }
+      if (b.dataset.c) { app.toggleCondition(id, b.dataset.c); b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); return; }
+      const a = b.dataset.a;
+      if (a === 'hp') {
+        const ans = window.prompt(`Hit points for ${t.name} (current/maximum, or one number for both)`, t.hp ? `${t.hp.cur}/${t.hp.max}` : '');
+        const mm = ans?.match(/^\s*(\d+)\s*(?:\/\s*(\d+))?\s*$/);
+        if (mm) app.setHp(id, Number(mm[1]), Number(mm[2] ?? mm[1]));
+      } else if (a === 'reveal') app.setTokenHidden(id, !t.hidden);
+      else if (a === 'down') app.setDown(id, !t.down);
+      else if (a === 'dup') app.duplicateToken(id);
+      else if (a === 'init') openEncounterSheet(app, refresh);
+      else if (a === 'remove') app.removeToken(id);
+      closeMenu(); renderTokPanel(); refresh();
+    });
   };
 
   // The picked-up token's panel (DM): what players see, hit points, reveal, reach helper, initiative, remove.

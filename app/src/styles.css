@@ -791,3 +791,13 @@ svg.e { width: 22px; height: 22px; fill: currentColor; flex: none; }
 .display-link { position: fixed; left: 16px; bottom: 16px; z-index: 30; padding: 8px 12px; border-radius: 10px; background: rgba(20,18,24,.72); color: #f3ead8; font: 600 14px/1 system-ui, sans-serif; opacity: 0; transition: opacity .3s; pointer-events: none; }
 .display-link.on, .display-link.wait { opacity: 1; }
 .display-link.wait { color: #ffd27a; }
+
+/* The token's right-click menu (DM): hit points, conditions, duplicate, delete. */
+.tokmenu { min-width: 250px; max-width: 300px; }
+.tokmenu header { display: flex; align-items: center; gap: 8px; padding: 6px 10px 4px; }
+.tokmenu .tm-hp { display: flex; align-items: center; gap: 4px; padding: 4px 8px; }
+.tokmenu .tm-hp b { flex: 1; text-align: center; }
+.tokmenu .tm-hp button { width: auto; min-width: 38px; justify-content: center; border: 1px solid var(--line, rgba(0,0,0,.2)); border-radius: 8px; padding: 4px 6px; }
+.tokmenu .tm-conds { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--line, rgba(0,0,0,.15)); border-bottom: 1px solid var(--line, rgba(0,0,0,.15)); margin: 4px 0; }
+.tokmenu .tm-conds button { width: auto; padding: 2px 8px; font-size: 12px; border: 1px solid var(--line, rgba(0,0,0,.25)); border-radius: 999px; }
+.tokmenu .tm-conds button[aria-pressed="true"] { background: #7a1f2b; color: #fff; border-color: #7a1f2b; }

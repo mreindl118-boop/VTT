@@ -29,6 +29,8 @@ export interface Token {
   hidden?: boolean;
   playerName?: string;
   hp?: { cur: number; max: number };
+  /** Conditions the DM has marked on the token (Poisoned, Prone...): shown on its name tag, on the players' side too. */
+  conditions?: string[];
   /** Down: dead or dying. A character's miniature lies in its dead pose. */
   down?: boolean;
   /** Transformed: a character's miniature wears its figure's transformed look (kit/heroes.ts, `transform`). */

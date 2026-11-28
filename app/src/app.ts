@@ -56,7 +56,7 @@ export interface EnteredFrom { parent: string; level: string; key: string; child
 import { Jiggle } from './render/jiggle';
 import { figureKey, tokenLook } from './render/tokenpiece';
 import { creatureById, figureFor, aliasFor, seenAs, statsOf, speedFtOf, colorOf } from './bestiary';
-import { playerFacing } from './core/identity';
+import { playerFacing, statusLine } from './core/identity';
 import { sightBlockers } from './core/light';
 import { idbGet, idbSet } from './state/idb';
 import { boundsInParent, compose, covBasisOf, grow, worldOfMiles, type Bounds, type Placement } from './core/frames';
@@ -1509,7 +1509,7 @@ export class App {
         // side, a revealed one its own alias, never its real or sheet name.
         const f = playerFacing(t, { restricted: this.playersSide });
         if (f.visible) {
-          const lb = this.world.label(f.name ?? t.name, undefined, `token${t.role === 'creature' ? ' creature' : ''}${t.hidden ? ' hidden' : ''}`);
+          const lb = this.world.label(f.name ?? t.name, statusLine(t, { restricted: this.playersSide }), `token${t.role === 'creature' ? ' creature' : ''}${t.hidden ? ' hidden' : ''}`);
           lb.position.set(0, flat ? 2.2 : 7.2, 0); lb.element.style.setProperty('--tok', t.color); g.add(lb);
         }
       }
@@ -1867,7 +1867,40 @@ export class App {
   setDown(id: string, down: boolean): void { const t = this.state.tokens.find((x) => x.id === id); if (!t) return; if (down) t.down = true; else delete t.down; this.commit(); this.refreshTokens(); this.onChange?.(); }
   /** Turn a token's transformation on or off: a character's miniature wears its figure's transformed look. */
   setTransformed(id: string, on: boolean): void { const t = this.state.tokens.find((x) => x.id === id); if (!t) return; if (on) t.transformed = true; else delete t.transformed; this.commit(); this.refreshTokens(); this.onChange?.(); }
-  adjustHp(id: string, delta: number): void { const t = this.state.tokens.find((x) => x.id === id); if (!t?.hp) return; t.hp.cur = Math.max(0, Math.min(t.hp.max, t.hp.cur + delta)); this.commit(); this.onChange?.(); }
+  adjustHp(id: string, delta: number): void { const t = this.state.tokens.find((x) => x.id === id); if (!t?.hp) return; t.hp.cur = Math.max(0, Math.min(t.hp.max, t.hp.cur + delta)); this.commit(); this.refreshTokens(); this.onChange?.(); }
+  /** Give a token hit points, or change them (a character has none until the DM sets them). */
+  setHp(id: string, cur: number, max: number): void {
+    const t = this.state.tokens.find((x) => x.id === id); if (!t || t.role === 'party' || !(max > 0)) return;
+    t.hp = { cur: Math.max(0, Math.min(Math.round(max), Math.round(cur))), max: Math.round(max) };
+    this.commit(); this.refreshTokens(); this.onChange?.();
+  }
+  /** Mark or clear a condition on a token; its name tag shows it on both screens. */
+  toggleCondition(id: string, c: string): void {
+    const t = this.state.tokens.find((x) => x.id === id); if (!t || t.role === 'party') return;
+    const cs = new Set(t.conditions ?? []); if (cs.has(c)) cs.delete(c); else cs.add(c);
+    if (cs.size) t.conditions = [...cs]; else delete t.conditions;
+    this.commit(); this.refreshTokens(); this.onChange?.();
+  }
+  /** Another of the same creature on the nearest free square beside it: hidden or shown as it is, at full hit points. */
+  duplicateToken(id: string): Token | undefined {
+    const t = this.state.tokens.find((x) => x.id === id); if (!t || t.role !== 'creature' || !t.creatureId || !this.cur || t.level !== this.levelId) return undefined;
+    const floor = this.cur.grid.levels[t.level].floorPolygons.concat(this.level.rooms.map((r) => r.polygon));
+    const taken = new Set(this.tokensHere().map((x) => `${x.pos[0]},${x.pos[1]}`));
+    let at: Vec2 | undefined;
+    for (let ring = 1; ring < 6 && !at; ring++) for (let dj = -ring; dj <= ring && !at; dj++) for (let di = -ring; di <= ring && !at; di++) {
+      if (Math.max(Math.abs(di), Math.abs(dj)) !== ring) continue;
+      const p: Vec2 = [t.pos[0] + di * 5, t.pos[1] + dj * 5];
+      if (!taken.has(`${p[0]},${p[1]}`) && floor.some((poly) => pointInPolygon(p, poly))) at = p;
+    }
+    const n = this.addCreature(t.creatureId, at ?? t.pos, t.level); if (!n) return undefined;
+    if (t.playerName) n.playerName = t.playerName;
+    if (t.hp && n.hp) n.hp = { cur: t.hp.max, max: t.hp.max };
+    n.hidden = t.hidden;
+    this.syncTokens(); this.recompute(); this.commit(); this.onChange?.();
+    return n;
+  }
+  /** A right-click (no drag) on a token: the DM's menu for it (main.ts). */
+  onTokenMenu?: (id: string, x: number, y: number) => void;
   /** The sheet an initiative needs for a placed creature: one per creature kind, shared by every copy. */
   creatureSheet(t: Token): Sheet | undefined {
     const e = t.creatureId ? creatureById(t.creatureId) : undefined; if (!e) return undefined;
@@ -2060,6 +2093,18 @@ export class App {
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
+    // A right-click that did not drag (a right drag turns the camera): the DM's menu for the token under it, else what
+    // a tap on the thing there opens (its card: what it is, its notes, what can be done with it).
+    let rc: { x: number; y: number } | null = null;
+    el.addEventListener('pointerdown', (e) => { rc = e.button === 2 && e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null; });
+    el.addEventListener('pointerup', (e) => {
+      const d = rc; rc = null;
+      if (!d || e.button !== 2 || this.mode !== 'dm' || this.restricted || !this.cur || Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 6) return;
+      const hit = this.pick(e), fp = this.floorPoint(e);
+      const id = (hit && findUp(hit.object, 'tokenId') as string | undefined) || (fp && this.tokensHere().find((t) => Math.hypot(t.pos[0] - fp[0], t.pos[1] - fp[1]) <= baseRingFt(t.size) / 2 + 1)?.id);
+      if (id) { if (this.state.tokens.find((t) => t.id === id)?.role !== 'party') this.onTokenMenu?.(id, e.clientX, e.clientY); return; }
+      if (this.tool === 'none' && !this.placing) this.tap(e, true);
+    });
   }
 
   /** Whether a pointer is over a token: its figure, or anywhere on its base ring (the figure is small from above). */
@@ -2280,20 +2325,21 @@ export class App {
   }
 
   private lastTap = 0;
-  private tap(e: PointerEvent): void {
+  /** `look`: a right-click: only what the thing under the pointer opens; nothing is picked up, moved or placed. */
+  private tap(e: PointerEvent, look = false): void {
     // Moving is two deliberate taps: the token, then where it goes. A swipe never moves anyone.
     const tokHit = this.pick(e), fp = this.floorPoint(e);
     if (this.placing && !this.restricted) { if (fp) { this.addCreature(this.placing, fp); this.placed++; this.setStatus(`${this.placed} placed · tap for more · Esc to stop`); } return; }
     // a place over the valley: the world map's (fly there and open its map, or its card), else fly there
     // (a mouse's click comes with its own move, whose hover waits for the next frame: a tap the world map or a name
     // takes drops it, or it would show the place's tip again after the tap hid it, and keep it through the flight)
-    const pin = this.pinAt(e);
+    const pin = look ? null : this.pinAt(e);
     if (pin && this.onPinTap?.(pin.key, pin.path)) { this.dropHover(); return; }
-    const place = this.placeAt(e);
+    const place = look ? null : this.placeAt(e);
     if (place) { this.dropHover(); this.stage!.onPick?.(place.path); return; }
     // The figure is small from above: a tap anywhere on its base ring picks it up too.
     const tokId = (tokHit && findUp(tokHit.object, 'tokenId')) || (fp && this.tokensHere().filter((t) => this.playerSees(t) || !this.restricted).find((t) => Math.hypot(t.pos[0] - fp[0], t.pos[1] - fp[1]) <= baseRingFt(t.size) / 2 + 1)?.id);
-    if (tokId) {
+    if (tokId && !look) {
       const tk = this.state.tokens.find((x) => x.id === tokId)!;
       if (this.restricted && tk.role === 'creature') { // players may look, not move
         const en = tk.creatureId ? creatureById(tk.creatureId) : undefined, f = playerFacing(tk, { restricted: true });
@@ -2304,14 +2350,14 @@ export class App {
       if (this.encounter && this.restricted && cur && cur.token.id !== tokId) { this.flashStatus('Not your turn'); return; }
       this.select(this.selected === tokId ? null : tokId); return;
     }
-    if (this.selected) {
+    if (this.selected && !look) {
       const p = fp;
       if (p && this.moveTokenTo(this.selected, this.snap(p))) this.select(null);
       else if (!p) this.select(null);
       return;
     }
     const now = performance.now();
-    const dbl = now - this.lastTap < 320; this.lastTap = now;
+    const dbl = !look && now - this.lastTap < 320; if (!look) this.lastTap = now;
     if (dbl) { const p = this.floorPoint(e); const room = p && this.roomAt(this.level, p); if (room) { this.jumpTo(room.key); return; } }
     const hit = this.pick(e);
     if (this.view === 'players') {
