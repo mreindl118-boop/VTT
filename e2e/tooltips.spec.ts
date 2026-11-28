@@ -54,14 +54,14 @@ test('every icon button has a name and a tip, and no native title is left in #ui
   expect((await sweep()).titles).toBe(0);
 });
 
-test('mouse hover shows a tip after 500 ms (never before 350), focus shows it at once, Esc hides it', async ({ page }, info) => {
+// Owner, 2026-11-28: hover tips show at once ("id prefer it instantaneous"); they waited 500 ms before.
+test('mouse hover shows a tip at once, focus shows it at once, Esc hides it', async ({ page }, info) => {
   test.skip(touchProject(info.project.name), 'mouse and keyboard');
   await open(page);
   const lib = (await page.locator('[data-act="library"]').boundingBox())!;
   const dt = await hoverDelay(page, '[data-act="library"]');
   await expect(page.locator('#tips .tip.hover')).toHaveText('Library');
-  expect(dt).toBeGreaterThanOrEqual(400);
-  expect(dt).toBeLessThanOrEqual(600);
+  expect(dt).toBeLessThanOrEqual(150);
   await page.mouse.move(5, 400);
   await expect(page.locator('#tips .tip.hover')).toHaveCount(0);
   // keyboard: focus shows the tip at once (and its shortcut chip, once a key has been pressed)
@@ -71,10 +71,9 @@ test('mouse hover shows a tip after 500 ms (never before 350), focus shows it at
   await expect(page.locator('#tips .tip.hover kbd')).toHaveText('/');
   await page.keyboard.press('Escape');
   await expect(page.locator('#tips .tip.hover')).toHaveCount(0);
-  // the hover tip never reaches the description before 350 ms
+  // and the hover tip is there again as soon as the pointer is back on the button
   await page.mouse.move(lib.x + lib.width / 2, lib.y + lib.height / 2);
-  await page.waitForTimeout(340);
-  await expect(page.locator('#tips .tip.hover')).toHaveCount(0);
+  await expect(page.locator('#tips .tip.hover')).toHaveText('Library', { timeout: 150 });
 });
 
 test('touch: a held press on Zoom in shows its name and release zooms exactly like a tap; holding peek shows no tip', async ({ page }, info) => {
@@ -115,7 +114,7 @@ test('touch: a held press on Zoom in shows its name and release zooms exactly li
   }
 });
 
-test('hybrid touch and mouse: a touch tap pins a toggletip that stays open, a mouse hover opens it after 400-500 ms', async ({ browser }, info) => {
+test('hybrid touch and mouse: a touch tap pins a toggletip that stays open, a mouse hover opens it at once', async ({ browser }, info) => {
   test.skip(info.project.name !== 'chromium', 'desktop with a touchscreen');
   const ctx = await browser.newContext({ hasTouch: true, viewport: { width: 1024, height: 768 } });
   const page = await ctx.newPage();
@@ -130,8 +129,7 @@ test('hybrid touch and mouse: a touch tap pins a toggletip that stays open, a mo
   await expect(page.locator('#tips .tip')).toHaveCount(0);
   const dt = await hoverDelay(page, '#t-tt');
   await expect(page.locator('#tips .tip.hover')).toContainText('A test toggletip');
-  expect(dt).toBeGreaterThanOrEqual(400);
-  expect(dt).toBeLessThanOrEqual(500 + 100);
+  expect(dt).toBeLessThanOrEqual(150);
   await ctx.close();
 });
 

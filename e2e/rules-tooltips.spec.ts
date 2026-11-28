@@ -244,7 +244,7 @@ test('offline: after cache-pack, the Wolf card opens with Alegreya SC, Alegreya 
   // cache-pack: the six fonts; the warm-ups: the emblem and card code. Nothing here opened a card or used a font.
   expect(await page.evaluate(() => document.fonts.check('700 21px "Alegreya SC"') && [...document.fonts].some((f) => f.family.includes('Alegreya') && f.status === 'loaded'))).toBe(false);
   await expect.poll(() => page.evaluate(async () => {
-    const keys = (await (await caches.open('mistlab-v1')).keys()).map((r) => r.url);
+    const keys = (await (await caches.open('mistlab-v2')).keys()).map((r) => r.url);
     return keys.filter((u) => /\/fonts\/.*\.woff2$/.test(u)).length + (keys.some((u) => /\/assets\/emblems-[\w-]+\.js$/.test(u)) ? 10 : 0) + (keys.some((u) => /\/assets\/rulecard-[\w-]+\.js$/.test(u)) ? 100 : 0);
   }), { timeout: 40_000 }).toBe(116);
   const failed: string[] = [];
@@ -352,7 +352,7 @@ const LINKS: [string, string][] = [
 ];
 const STRUCTURAL = new Set(['check', 'dice', 'area', 'person', 'pageref', 'creature']);
 
-test('every kind: a 400 ms hover (desktop) or one tap (iPad, phone) opens a card inside the viewport, clear of its link, with its emblem, kicker and source; Esc and an outside tap close it', async ({ page }, info) => {
+test('every kind: a hover (desktop) or one tap (iPad, phone) opens a card inside the viewport, clear of its link, with its emblem, kicker and source; Esc and an outside tap close it', async ({ page }, info) => {
   test.setTimeout(120_000);
   const touch = info.project.name !== 'chromium';
   await boot(page, 'appB/death-house');

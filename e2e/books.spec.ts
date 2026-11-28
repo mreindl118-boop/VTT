@@ -232,7 +232,7 @@ test('the books code is fetched early for the DM, so the Books tab works offline
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('mistlab-v1')).keys()).some((r) => /\/assets\/books-[\w-]+\.js$/.test(r.url))), { timeout: 30_000 }).toBe(true);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('mistlab-v2')).keys()).some((r) => /\/assets\/books-[\w-]+\.js$/.test(r.url))), { timeout: 30_000 }).toBe(true);
   await context.route('**/*', (r) => r.abort('internetdisconnected'));
   await context.setOffline(true);
   await page.reload();
