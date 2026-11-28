@@ -1354,13 +1354,17 @@ export class App {
   flashKey = '';
 
   /** Frame the camera on the party token. */
-  findParty(animate = true): void {
+  /** `keep`: the camera only slides over to the party, at the angle and distance it has (following a move: owner,
+   *  2026-11-28, "lets keep it consistent"); otherwise it also comes in close and squares to its rig. */
+  findParty(animate = true, keep = false): void {
     const t = this.party;
     if (!t || !this.cur) return;
     if (t.level !== this.levelId) this.setLevel(t.level);
     const l = this.level;
+    const off = this.world.camera.position.clone().sub(this.world.controls.target);
+    if (keep) { this.world.moveTo(this.toWorld3(t.pos[0], l.elevationFt, t.pos[1]), off.length(), animate, 0, off); return; }
     // Close working distance: the party's room and its neighbours fill the screen.
-    const dist = Math.min(this.world.camera.position.distanceTo(this.world.controls.target), 66); // ~same on-screen size as before at the wider 40° lens
+    const dist = Math.min(off.length(), 66); // ~same on-screen size as before at the wider 40° lens
     this.world.moveTo(this.toWorld3(t.pos[0], l.elevationFt, t.pos[1]), dist, animate);
   }
 
@@ -1456,7 +1460,7 @@ export class App {
     const l = this.cur.scene.levels.find((x) => x.id === t.level)!;
     const room = this.roomAt(l, t.pos);
     if (room && this.autoReveal && !this.isRevealed(room.key)) this.state.reveals.push({ type: 'room', location: loc, key: room.key, mode: 'explored' });
-    if (this.follow) this.findParty(true);
+    if (this.follow) this.findParty(true, true);
   }
 
   /** Redraw the tokens and what they see (after the roster or the tokens changed outside a move). */
