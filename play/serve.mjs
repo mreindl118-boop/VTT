@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(process.argv[2] ?? join(here, 'app'));
+const webRoot = resolve(process.env.MISTLAB_WEB ?? join(root, '..', 'web'));
 // A fixed port: the browser keeps the campaign by address, so the same address finds the same save next time.
 const PORT = Number(process.env.MISTLAB_PORT ?? 5650);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' };
@@ -21,8 +22,12 @@ const server = createServer(async (req, res) => {
     if (p.endsWith('/')) p += 'index.html';
     // the local files already work offline: no service worker, so a newer folder is never hidden by an old cache
     if (p === '/sw.js') { res.writeHead(404); res.end(); return; }
-    const file = normalize(join(root, p));
-    if (file !== root && !file.startsWith(root + sep)) { res.writeHead(403); res.end(); return; }
+    // the relationship web lives beside the app (the `web` folder), so a new build of the app never wipes it
+    const base = p.startsWith('/web/') ? webRoot : root;
+    const file = normalize(join(base, base === webRoot ? p.slice(4) : p));
+    if (file !== base && !file.startsWith(base + sep)) { res.writeHead(403); res.end(); return; }
+    // the DM's web is never handed to the Player Display, whatever asks for it there
+    if (base === webRoot && !/^players\.html$/i.test(file.slice(base.length + 1)) && /[?&]display=player\b/.test(String(req.headers.referer ?? ''))) { res.writeHead(403); res.end(); return; }
     const body = await readFile(file);
     res.writeHead(200, { 'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
     res.end(body);
