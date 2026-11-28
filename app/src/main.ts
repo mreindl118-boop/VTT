@@ -27,7 +27,10 @@ import { isKey } from './core/keys';
 import { renderCrumbs, wireCrumbs } from './ui/breadcrumb';
 
 const q = new URLSearchParams(location.search);
-const mode = q.get('display') === 'player' ? 'player' : 'dm';
+/** This tab was turned into the player display from the View menu (for hosts where the address cannot carry
+ *  `?display=player`, such as a page inside a frame). Kept per tab. */
+const tabDisplay = (() => { try { return sessionStorage.getItem('mistlab.display') === 'player'; } catch { return false; } })();
+const mode = q.get('display') === 'player' || tabDisplay ? 'player' : 'dm';
 const path = q.get('scene') ?? localStorage.getItem('mistlab.scene') ?? 'appB/death-house';
 document.body.dataset.mode = mode;
 document.title = mode === 'player' ? 'mistLAB · Player Display' : 'mistLAB';
@@ -173,6 +176,7 @@ function buildDmUi(): void {
         <button class="icon" data-act="labels" aria-label="Labels: keys / all / none" data-tip="Labels"><i></i><span>Labels</span></button>
         <button class="icon" data-act="lock" aria-label="Player camera follows DM" data-tip="Player camera follows DM"><i></i><span>Players follow my camera</span></button>
         <button class="icon" data-act="display" aria-label="Open Player Display" data-tip="Open Player Display">${ICON.display}<span>Player display</span></button>
+        <button class="icon" data-act="display-here" aria-label="Use this window as the Player Display" data-tip="Turn this window into the Player Display. Open mistLAB a second time for the DM tools.">${ICON.display}<span>This window is the display</span></button>
       </div></details>
     </div>`;
   ui.appendChild(top);
@@ -485,6 +489,7 @@ function buildDmUi(): void {
       case 'mist': app.world.setFog(!app.world.fogOn); top.querySelector('[data-act="mist"]')!.setAttribute('aria-pressed', String(app.world.fogOn)); app.layoutChanged(); break;
       case 'labels': app.labelMode = app.labelMode === 'keys' ? 'all' : app.labelMode === 'all' ? 'none' : 'keys'; app.applySlider(); break;
       case 'lock': app.lockPlayerCamera = !app.lockPlayerCamera; app.layoutChanged(); break;
+      case 'display-here': try { sessionStorage.setItem('mistlab.display', 'player'); location.reload(); } catch { /* storage blocked */ } break;
       case 'display': window.open(`${location.pathname}?display=player&scene=${encodeURIComponent(app.cur?.path ?? '')}`, 'mistlab-player', 'popup,width=1280,height=800'); break;
       case 'help': showHelp(); break;
     }
@@ -766,6 +771,13 @@ function buildDisplayUi(): void {
   b.className = 'display-full'; b.type = 'button'; b.textContent = 'Full screen';
   b.setAttribute('aria-label', 'Full screen');
   document.body.append(b);
+  if (tabDisplay) {
+    const back = document.createElement('button');
+    back.className = 'display-full on display-back'; back.type = 'button'; back.textContent = 'DM tools';
+    back.setAttribute('aria-label', 'Back to the DM tools in this window');
+    back.addEventListener('click', () => { try { sessionStorage.removeItem('mistlab.display'); } catch { /* */ } location.reload(); });
+    document.body.append(back);
+  }
   // Whether a DM window is talking to this one: "Waiting for the DM window" stays up until it is, so a display opened
   // on its own (or a second DM window mistaken for it) is plain to see.
   const note = document.createElement('div');

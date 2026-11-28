@@ -801,3 +801,5 @@ svg.e { width: 22px; height: 22px; fill: currentColor; flex: none; }
 .tokmenu .tm-conds { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--line, rgba(0,0,0,.15)); border-bottom: 1px solid var(--line, rgba(0,0,0,.15)); margin: 4px 0; }
 .tokmenu .tm-conds button { width: auto; padding: 2px 8px; font-size: 12px; border: 1px solid var(--line, rgba(0,0,0,.25)); border-radius: 999px; }
 .tokmenu .tm-conds button[aria-pressed="true"] { background: #7a1f2b; color: #fff; border-color: #7a1f2b; }
+
+.display-back { right: auto; left: 12px; }
