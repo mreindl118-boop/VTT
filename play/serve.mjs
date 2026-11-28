@@ -12,8 +12,8 @@ const root = resolve(process.argv[2] ?? join(here, 'app'));
 const PORT = Number(process.env.MISTLAB_PORT ?? 5650);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' };
 // the continuous valley with its nested maps, as in the app itself
-const url = `http://127.0.0.1:${PORT}/?nosw`;
-const display = `http://127.0.0.1:${PORT}/?nosw&display=player`;
+const url = `http://127.0.0.1:${PORT}/?nosw&nested=1`;
+const display = `http://127.0.0.1:${PORT}/?nosw&nested=1&display=player`;
 
 const server = createServer(async (req, res) => {
   try {
