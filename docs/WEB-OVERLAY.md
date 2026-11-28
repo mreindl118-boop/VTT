@@ -22,7 +22,8 @@ The buttons appear only when the page is there. Without a `web` folder the app l
 4. **A sandbox.** The display frames its page with its own empty storage; it cannot read what the DM's page or the
    app keep in the browser.
 5. **The launcher.** `play/serve.mjs` answers 403 to the Player Display for any file in `web/` other than
-   `players.html`.
+   `players.html`. It knows the display by `?display=player` in its address, so a window turned into the display
+   with "This window is the display" is held by 1 to 4 only.
 
 `tests/web-overlay.test.ts` covers 1 to 5.
 
