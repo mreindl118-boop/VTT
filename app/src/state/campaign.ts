@@ -43,8 +43,10 @@ export interface Sheet {
   speedFt: number;
   /** Melee reach in feet (5 normally, 10 with a reach weapon). */
   reachFt: number;
-  /** Normal range of a ranged weapon or spell, 0 for none. */
+  /** Normal range of a ranged weapon, 0 for none. */
   rangeFt: number;
+  /** Range of the spell the character reaches for most (the green squares); absent or 0 for none. */
+  spellFt?: number;
   initMod: number;
   size: CreatureSize;
   darkvisionFt: number;

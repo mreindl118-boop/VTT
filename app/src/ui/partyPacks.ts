@@ -58,7 +58,7 @@ export function openPartyPacks(app: App, onDone: () => void): void {
       ${c.portrait ? `<img class="pp-face" src="${esc(c.portrait)}" alt="">` : '<span class="pp-face none"></span>'}
       <div><h3>${esc(c.name)}${c.short ? ` <small>${esc(c.short)}</small>` : ''}</h3>
         <p class="pp-sub">${c.player ? `${esc(c.player)} · ` : ''}${c.level ? `level ${c.level} · ` : ''}${esc(c.size ?? 'medium')}${c.figure ? ' · own miniature' : ''}</p>
-        <p class="pp-stats">${stat('Speed', c.speedFt ?? 30)}${stat('Darkvision', c.darkvisionFt ?? 0)}${stat('Reach', c.reachFt ?? 5)}${c.rangeFt ? stat('Range', c.rangeFt) : ''}${stat('Init', c.initMod ?? 0, '')}${c.light ? `<span><b>Light</b> ${c.light.bright}/${c.light.dim} ft</span>` : ''}</p>
+        <p class="pp-stats">${stat('Speed', c.speedFt ?? 30)}${stat('Darkvision', c.darkvisionFt ?? 0)}${stat('Reach', c.reachFt ?? 5)}${c.rangeFt ? stat('Range', c.rangeFt) : ''}${c.spellFt ? stat('Spell', c.spellFt) : ''}${stat('Init', c.initMod ?? 0, '')}${c.light ? `<span><b>Light</b> ${c.light.bright}/${c.light.dim} ft</span>` : ''}</p>
         ${c.notes ? `<p class="pp-note">${esc(c.notes)}</p>` : ''}
         <p class="pp-state">${inRoster ? 'In the roster' : 'Not in the roster yet'}${standing ? ` · ${standing.down ? 'down' : 'standing'} on ${esc(standing.location)} <button data-a="down" data-tok="${esc(standing.id)}" aria-pressed="${!!standing.down}">${standing.down ? 'Stand up' : 'Down'}</button>${change(standing)}` : ''}</p></div>
     </article>`;

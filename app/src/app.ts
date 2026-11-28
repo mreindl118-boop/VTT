@@ -1109,6 +1109,8 @@ export class App {
     this.recompute();
     if (frame) this.frameLevel();
     this.onChange?.();
+    // the Player Display shows the floor the DM is on (owner, 2026-11-28: the TV reflects the DM's screen)
+    if (this.mode === 'dm') this.broadcast();
   }
 
   /** The height of the ground the land beyond the map is drawn at (the level that meets the open air). */
@@ -1292,7 +1294,7 @@ export class App {
     if (!sheet) return undefined;
     const spent = e && this.current?.token.id === tokenId ? e.movedFt : 0;
     const walls = this.effectiveWalls(), g = this.cur!.grid.levels[this.levelId];
-    return tacticalRange({ start: t.pos, speedFt: Math.max(0, sheet.speedFt - spent), reachFt: sheet.reachFt, rangeFt: sheet.rangeFt || undefined,
+    return tacticalRange({ start: t.pos, speedFt: Math.max(0, sheet.speedFt - spent), reachFt: sheet.reachFt, rangeFt: sheet.rangeFt || undefined, spellFt: sheet.spellFt || undefined,
       floor: g.floorPolygons.concat(this.level.rooms.map((r) => r.polygon)), moveBlockers: moveBlockers(walls), sightBlockers: sightBlockers(walls, revealSets(this.state, this.cur!.scene.location).secretWalls),
       occupied: this.tokensHere().filter((x) => x.id !== tokenId).map((x) => x.pos), origin: g.origin, rule: this.diagonalRule });
   }
@@ -1304,7 +1306,11 @@ export class App {
     if (this.rangeMesh) disposeTree(this.rangeMesh); this.rangeMesh = undefined; this.rangeFor = undefined;
     const cur = this.current;
     // In initiative the current combatant's ranges show every turn; outside it the helper shows the picked-up token's.
-    const tokenId = cur ? cur.token.id : this.rangeHelper && this.selected && !this.restricted ? this.selected : undefined;
+    // A character or a creature shows its ranges as soon as it is picked up (owner, 2026-11-28); the party's marker only
+    // with the helper asked for. The Player Display shows the ranges of the token the DM has picked up.
+    const sel = this.selected ? this.state.tokens.find((x) => x.id === this.selected) : undefined;
+    const helper = !!sel && (this.mode === 'player' || (!this.restricted && (this.rangeHelper || (this.autoRange && (sel.role === 'pc' || sel.role === 'creature')))));
+    const tokenId = cur ? cur.token.id : helper ? sel!.id : undefined;
     const tok = tokenId ? this.state.tokens.find((x) => x.id === tokenId) : undefined;
     if (!tok || tok.level !== this.levelId || this.renderMode === 'floorMask' || this.gridMode === 'hex') { this.world.invalidate(); return; }
     const r = this.rangeOf(tok.id); if (!r) return;
@@ -1826,7 +1832,9 @@ export class App {
   playerSees(t: Token): boolean { return t.role !== 'creature' || !t.hidden; }
   /** The range helper outside initiative: green and red squares for whichever token is picked up. */
   rangeHelper = false;
-  setRangeHelper(on: boolean): void { this.rangeHelper = on; this.refreshRange(); this.onChange?.(); }
+  /** A picked-up character or creature shows its ranges without being asked; the Reach button turns both off and on. */
+  autoRange = true;
+  setRangeHelper(on: boolean): void { this.rangeHelper = on; this.autoRange = on; this.refreshRange(); this.onChange?.(); }
   resetCampaign(): void { this.state = newCampaign(); this.ensureDefaultToken(); this.syncTokens(); this.commit(); }
 
   // ------------------------------------------------------------------ pointer: tokens, taps, brushes
@@ -1935,7 +1943,7 @@ export class App {
 
   private installPointer(): void {
     const el = this.world.renderer.domElement;
-    let drag: { kind: 'brush'; pts: Vec2[] } | { kind: 'tap'; x: number; y: number } | null = null;
+    let drag: { kind: 'brush'; pts: Vec2[] } | { kind: 'tap'; x: number; y: number } | { kind: 'move'; id: string; x: number; y: number; moved: boolean } | null = null;
     // A gesture with a second finger (a pinch, a twist) is never a tap, even where one finger stayed put: on a place's
     // name that would fly away mid-pinch.
     const down = new Set<number>(); let multi = false;
@@ -1948,6 +1956,10 @@ export class App {
       if (this.tool === 'brush-reveal' || this.tool === 'brush-fog') {
         const p = this.floorPoint(e);
         drag = { kind: 'brush', pts: p ? [p] : [] };
+      } else if (this.selected && !this.placing && this.overToken(e, this.selected)) {
+        // Highlight, then click and drag (owner, 2026-11-28): a press on the picked-up token carries it; a drag from
+        // anything else still pans, and a swipe from a token that is not picked up never moves it.
+        drag = { kind: 'move', id: this.selected, x: e.clientX, y: e.clientY, moved: false };
       } else {
         drag = { kind: 'tap', x: e.clientX, y: e.clientY };
         return; // let OrbitControls pan
@@ -1959,6 +1971,10 @@ export class App {
       if (!drag && this.selected && e.pointerType === 'mouse') return this.previewMove(e);
       if (!drag && this.tool === 'measure' && this.ruler && !this.ruler.b) { const fp2 = this.floorPoint(e); if (fp2) this.rulerTo([Math.round(fp2[0] * 2) / 2, Math.round(fp2[1] * 2) / 2]); }
       if (!drag && e.pointerType === 'mouse') { this.hoverEvt = e; if (!this.hoverRaf) this.hoverRaf = requestAnimationFrame(() => { this.hoverRaf = 0; if (this.hoverEvt) this.hover(this.hoverEvt); }); }
+      if (drag?.kind === 'move') {
+        if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+        drag.moved = true; this.previewMove(e); return;
+      }
       if (!drag || drag.kind === 'tap') return;
       const p = this.floorPoint(e);
       if (!p) return;
@@ -1977,6 +1993,16 @@ export class App {
       drag = null;
       this.world.controls.enabled = true;
       if (!d) return;
+      if (d.kind === 'move') {
+        if (e.type === 'pointercancel' || multi) { if (this.ghost) this.ghost.visible = false; this.world.invalidate(); return; }
+        if (!d.moved) { this.tap(e); return; } // a click on the picked-up token puts it down, as before
+        const p = this.floorPoint(e), id = d.id;
+        if (this.ghost) this.ghost.visible = false;
+        // the token stays picked up after a drag, so its ranges redraw from where it now stands and it can go again
+        if (p && this.selected === id && this.moveTokenTo(id, this.snap(p)) && this.state.tokens.some((x) => x.id === id && x.level === this.levelId)) this.select(id);
+        this.world.invalidate();
+        return;
+      }
       if (d.kind === 'brush') {
         if (d.pts.length) this.state.reveals.push({ type: 'brush', location: this.cur!.scene.location, level: this.levelId, mode: this.tool === 'brush-fog' ? 'fog' : 'reveal', r: 3, pts: d.pts.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]) });
         this.commit();
@@ -1988,7 +2014,14 @@ export class App {
     el.addEventListener('pointercancel', end);
   }
 
-  /** The token picked up for a move (tap it, then tap where it goes). */
+  /** Whether a pointer is over a token: its figure, or anywhere on its base ring (the figure is small from above). */
+  private overToken(e: PointerEvent, id: string): boolean {
+    const hit = this.pick(e);
+    if (hit && findUp(hit.object, 'tokenId') === id) return true;
+    const t = this.state.tokens.find((x) => x.id === id), fp = this.floorPoint(e);
+    return !!t && !!fp && t.level === this.levelId && Math.hypot(t.pos[0] - fp[0], t.pos[1] - fp[1]) <= baseRingFt(t.size) / 2 + 1;
+  }
+  /** The token picked up for a move (tap it, then tap where it goes, or drag it there). */
   selected: string | null = null;
   private selRing?: THREE.Mesh;
   private ghost?: THREE.Mesh;
@@ -2002,9 +2035,10 @@ export class App {
       this.jiggle.kick(t.id, 5, 1.5);
       const r = baseRingFt(t.size) * 0.31 + 0.6; ring.scale.setScalar(r); ghost.scale.setScalar(r);
       obj.add(ring);
-      this.setStatus(this.restricted ? 'Tap where the party goes' : 'Tap where it goes · tap the token again to cancel');
+      this.setStatus(this.restricted ? 'Tap where the party goes' : 'Drag it, or tap where it goes · tap the token again to cancel');
     } else this.setStatus('');
     if (!this.encounter) this.refreshRange();
+    this.sendSelect();
     this.onSelect?.(id);
     this.world.invalidate();
   }
@@ -2090,7 +2124,7 @@ export class App {
     this.jiggle.kick(id, 8, 3);
     if (id === this.party?.id) this.afterPartyMove();
     else if (this.encounter || t.role === 'pc') this.afterMemberMove(t);
-    else if (this.rangeHelper) this.refreshRange();
+    else if (this.rangeHelper || this.autoRange) this.refreshRange();
     this.commit();
     return true;
   }
@@ -2291,6 +2325,20 @@ export class App {
     this.channel.send({ kind: 'state', state: this.state, location: this.cur.path, level: this.levelId, from: this.enteredFrom?.child === this.cur.path ? this.enteredFrom : undefined, nested: this.nested, camLocked: this.lockPlayerCamera, look });
     this.channel.send({ kind: 'layout', grid: this.gridMode === 'hex' ? 'hex' : 'square', gridOn: this.gridMode !== 'off', lowWalls: this.lowWalls, cut: this.cutFt ?? undefined, fog: this.world.fogOn, nested: this.nested });
     this.sendCamera(true);
+    this.sendSelect();
+  }
+  /** Tell the display which token is picked up: one the players can see, else none. */
+  private sendSelect(): void {
+    if (this.mode !== 'dm') return;
+    const t = this.selected ? this.state.tokens.find((x) => x.id === this.selected) : undefined;
+    this.channel.send({ kind: 'select', id: t && this.playerSees(t) ? t.id : null });
+  }
+  /** On the display: the DM's picked-up token, re-applied after each state (the tokens are rebuilt). */
+  private displaySel: string | null = null;
+  private applyDisplaySel(): void {
+    const id = this.displaySel, t = id ? this.state.tokens.find((x) => x.id === id) : undefined;
+    const on = t && this.cur && t.location === this.cur.scene.location && t.level === this.levelId && this.playerSees(t) ? t.id : null;
+    if (on !== this.selected || on) this.select(on);
   }
   layoutChanged(): void { this.applySlider(); this.restyleGhosts(); this.broadcast(); }
   /** The ghosts follow what the active map would show (low or full walls; Players view hides interiors). */
@@ -2351,6 +2399,9 @@ export class App {
       this.syncStage(); // the places the players know, the party's marker
       if (this.levelId !== level) this.setLevel(level);
       else { this.syncTokens(); this.recompute(); }
+      this.applyDisplaySel();
+    } else if (m.kind === 'select') {
+      this.displaySel = m.id; if (this.cur) this.applyDisplaySel();
     } else if (m.kind === 'camera' && m.locked) {
       this.world.toAnchored(new THREE.Vector3(...m.pos), this.world.camera.position);
       this.world.toAnchored(new THREE.Vector3(...m.target), this.world.controls.target);

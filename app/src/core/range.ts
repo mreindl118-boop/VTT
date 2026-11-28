@@ -1,5 +1,5 @@
-// Tactical ranges on the 5-ft square grid: where a combatant can move this turn (green) and what it could
-// strike from anywhere it can reach (red). Movement follows the 5e grid: 5 ft per square, diagonals by the
+// Tactical ranges on the 5-ft square grid: where a combatant can move this turn (blue), what it could
+// strike from anywhere it can reach (red), and how far a ranged weapon (yellow) and a spell (green) carry. Movement follows the 5e grid: 5 ft per square, diagonals by the
 // chosen rule, no cutting corners past walls, no passing through closed doors or other creatures.
 import type { Blocker } from './light';
 import { pointInPolygon, type Polygon, type Segment, type Vec2 } from './geometry';
@@ -12,8 +12,10 @@ export interface RangeInput {
   speedFt: number;
   /** Melee reach (5 for most, 10 for polearms); 0 for none. */
   reachFt: number;
-  /** Normal range of a ranged weapon or spell, if the combatant has one. */
+  /** Normal range of a ranged weapon, if the combatant has one. */
   rangeFt?: number;
+  /** Range of the spell the combatant reaches for most, if it has one. */
+  spellFt?: number;
   floor: Polygon[];
   moveBlockers: Segment[];
   sightBlockers: Blocker[];
@@ -30,6 +32,9 @@ export interface RangeResult {
   strike: Vec2[];
   /** Cells that could be hit at range (line of sight from some reachable cell). */
   ranged: Vec2[];
+  /** Cells a spell could reach (line of sight from some reachable cell). Where a weapon and a spell both reach, the
+   *  cell goes to the shorter of the two, so the longer one shows as the band beyond it. */
+  spell: Vec2[];
 }
 
 const key = (c: Cell) => `${c.i},${c.j}`;
@@ -98,10 +103,13 @@ export function tacticalRange(inp: RangeInput): RangeResult {
     strikeK.add(nk); strike.push(pn);
   }
 
-  // Ranged: cells within range of the nearest reachable cell, with line of sight from it.
-  const ranged: Vec2[] = [];
-  if (inp.rangeFt && inp.rangeFt > 0) {
-    const r = Math.ceil(inp.rangeFt / CELL_FT), seen = new Set<string>();
+  // Ranged and spell: cells within range of the nearest reachable cell, with line of sight from it. A cell both reach
+  // goes to the shorter range (ranged on a tie), so the bands nest like rings.
+  const ranged: Vec2[] = [], spell: Vec2[] = [];
+  const rr = inp.rangeFt && inp.rangeFt > 0 ? Math.ceil(inp.rangeFt / CELL_FT) : 0, sr = inp.spellFt && inp.spellFt > 0 ? Math.ceil(inp.spellFt / CELL_FT) : 0;
+  const r = Math.max(rr, sr);
+  if (r > 0) {
+    const seen = new Set<string>();
     const cells = [...best.values()].map((b) => b.cell);
     let minI = Infinity, maxI = -Infinity, minJ = Infinity, maxJ = -Infinity;
     for (const c of cells) { minI = Math.min(minI, c.i); maxI = Math.max(maxI, c.i); minJ = Math.min(minJ, c.j); maxJ = Math.max(maxJ, c.j); }
@@ -116,8 +124,10 @@ export function tacticalRange(inp: RangeInput): RangeResult {
       if (!nearest || nd > r) continue;
       const from = centre(nearest);
       if (inp.sightBlockers.some((w) => crossesInterior(from, pn, w.a, w.b))) continue;
-      seen.add(nk); ranged.push(pn);
+      seen.add(nk);
+      const inR = nd <= rr, inS = nd <= sr;
+      if (inR && (!inS || rr <= sr)) ranged.push(pn); else spell.push(pn);
     }
   }
-  return { move, strike, ranged };
+  return { move, strike, ranged, spell };
 }

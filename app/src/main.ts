@@ -34,6 +34,7 @@ const stage = document.getElementById('stage')!;
 const app = new App(stage, mode);
 
 if (mode === 'dm') buildDmUi();
+if (mode === 'player') buildDisplayUi();
 if (q.get('hud') === '1') buildHud();
 
 const ready = app.init(builtPaths.has(path) ? path : 'appB/death-house');
@@ -607,7 +608,7 @@ function buildDmUi(): void {
       ${t.role === 'creature' ? `<label>Players see <input data-f="pname" value="${esc(t.playerName ?? t.name)}"></label>${seen ? `<div class="seen">${esc(seen)} <button type="button" class="tt" data-tip="What players are told" data-tip-sub="Their card shows this until you rename it" aria-label="What players are told" aria-expanded="false">i</button></div>` : ''}` : ''}
       ${t.hp ? `<div class="hp"><button data-a="hp-" aria-label="Damage" data-tip="Damage">−</button><span class="hp-v"><b>${t.hp.cur}</b> / ${t.hp.max} hp<i style="--f:${t.hp.max ? Math.max(0, Math.min(1, t.hp.cur / t.hp.max)) : 0}"></i></span><button data-a="hp+" aria-label="Heal" data-tip="Heal">+</button></div>` : ''}
       <div class="acts">${t.role === 'creature' ? `<button class="${t.hidden ? 'primary' : ''}" data-a="reveal" data-tip="${t.hidden ? 'Reveal to players' : 'Hide from players'}">${t.hidden ? ICON.eye + '<span>Reveal to players</span>' : ICON.eyeOff + '<span>Hide from players</span>'}</button>` : ''}
-        ${!app.encounter ? `<button data-a="range" aria-pressed="${app.rangeHelper}" data-tip="Reach" data-tip-sub="Where it can move and strike">${ICON.grid}<span>Reach</span></button>` : ''}
+        ${!app.encounter ? `<button data-a="range" aria-pressed="${app.rangeHelper || app.autoRange}" data-tip="Reach" data-tip-sub="Where it can move, strike, shoot and cast">${ICON.grid}<span>Reach</span></button>` : ''}
         ${t.role === 'creature' && !app.encounter ? `<button data-a="init" data-tip="Initiative">${ICON.swords}<span>Initiative</span></button>` : ''}
         ${t.role === 'creature' ? `<button class="danger" data-a="remove" data-tip="Remove from the map">${ICON.close}<span>Remove</span></button>` : ''}</div>`;
     if (en) fillPills(t, en.size);
@@ -621,7 +622,7 @@ function buildDmUi(): void {
     switch (b.dataset.a) {
       case 'hp-': app.adjustHp(id, -1); break; case 'hp+': app.adjustHp(id, 1); break;
       case 'reveal': { const t = app.state.tokens.find((x) => x.id === id)!; app.setTokenHidden(id, !t.hidden); break; }
-      case 'range': app.setRangeHelper(!app.rangeHelper); break;
+      case 'range': app.setRangeHelper(!(app.rangeHelper || app.autoRange)); break;
       case 'init': openEncounterSheet(app, refresh); break;
       case 'remove': app.removeToken(id); break;
     }
@@ -693,4 +694,18 @@ function buildHud(): void {
       + (app.staged ? `\nresident ${[...app.resident.values()].map((r) => `${r.path}${r === app.cur ? '*' : ''}${r.drawn ? '' : ' (folded)'}`).join(', ')} · ${app.streamer.units()}/${app.streamer.cap} units`
         + (app.streamLog.length ? `\nlast build ${(({ path, ms, slices, longest }) => `${path} ${ms} ms in ${slices} slices, longest ${longest} ms`)(app.streamLog[app.streamLog.length - 1])}` : '') : '');
   }, 500);
+}
+
+/** The Player Display's only control: a Full screen button for the TV. It fades once the pointer rests, and is gone in
+ *  full screen (Esc or F11 leaves it). Nothing here names anything from the campaign. */
+function buildDisplayUi(): void {
+  const b = document.createElement('button');
+  b.className = 'display-full'; b.type = 'button'; b.textContent = 'Full screen';
+  b.setAttribute('aria-label', 'Full screen');
+  document.body.append(b);
+  let t = 0;
+  const wake = () => { b.classList.add('on'); clearTimeout(t); t = window.setTimeout(() => b.classList.remove('on'), 3500); };
+  b.addEventListener('click', () => { void document.documentElement.requestFullscreen?.().catch(() => {}); });
+  addEventListener('pointermove', wake); addEventListener('fullscreenchange', () => { b.hidden = !!document.fullscreenElement; });
+  wake();
 }
