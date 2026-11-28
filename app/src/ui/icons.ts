@@ -23,6 +23,7 @@ export const ICON = {
   display: svg('<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/>'),
   lock: svg('<rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 018 0v3"/>'),
   unlock: svg('<rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 017.5-2"/>'),
+  web: svg('<circle cx="6" cy="7" r="2.3"/><circle cx="18" cy="6" r="2.3"/><circle cx="12" cy="18" r="2.3"/><path d="M8.3 6.8l7.4-.6M7.1 9l3.8 7M16.9 8.1l-3.8 7.8"/>'),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
   label: svg('<path d="M4 7h10M4 12h16M4 17h7"/>'),
   labelKeys: svg('<rect x="4" y="6" width="8" height="5" rx="1"/><path d="M4 16h16"/>'),

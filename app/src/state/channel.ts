@@ -9,6 +9,8 @@ export type Msg =
   | { kind: 'camera'; pos: [number, number, number]; target: [number, number, number]; locked: boolean }
   // The token the DM has picked up, so the display rings it and shows its ranges; never a creature still hidden.
   | { kind: 'select'; id: string | null }
+  // Show or put away the players' web on the display. It names no page: the display has only its own (core/webPage.ts).
+  | { kind: 'web'; open: boolean }
   | { kind: 'layout'; grid: 'square' | 'hex'; gridOn: boolean; lowWalls: boolean; cut?: number; fog?: boolean; nested?: boolean };
 
 export class Channel {

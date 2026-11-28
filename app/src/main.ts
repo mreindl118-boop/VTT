@@ -10,6 +10,7 @@ import { dayFromHarptos, harptosParts, MONTH_NAMES, FESTIVALS } from './core/sky
 import { dayEntry, parseCalendar, type Calendar } from './core/calendar';
 import { PACES, paceNote, type Pace } from './core/travel';
 import { openBestiary } from './ui/bestiary';
+import { hasWeb, webOverlay } from './ui/webOverlay';
 import { markSeen, seenThisVersion, showWhatsNew } from './ui/whatsnew';
 import { creatureById, seenAs } from './bestiary';
 import { openEncounterSheet, turnBar } from './ui/encounter';
@@ -177,6 +178,7 @@ function buildDmUi(): void {
       <button class="icon" data-act="creatures" aria-label="Creatures" data-tip="Creatures" data-tip-sub="People, monsters and beasts to place">${ICON.paw}</button>
       <button class="icon" data-act="encounter" aria-label="Initiative" data-tip="Initiative" data-tip-sub="Roll, ranges, turns">${ICON.swords}</button>
       <button class="icon" data-act="initclock" aria-label="Initiative clock" data-tip="Initiative clock" data-tip-sub="The 1–30 dial, reminders, encounter builder"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v2M21 12h-2M12 21v-2M3 12h2M12 12l4-5"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/></svg></button>
+      <button class="icon" data-act="web" hidden aria-label="Relationship web" data-tip="Web" data-tip-sub="Who is tied to whom, over the map">${ICON.web}</button>
       <button class="icon" data-act="search" aria-label="Go to area (/)" data-tip="Go to area" data-key="search">${ICON.search}</button>
       <button class="icon" data-act="rooms" aria-label="Rooms" data-tip="Rooms">${ICON.list}</button>
       <details class="menu" data-menu="view"><summary class="icon" aria-label="View options" data-tip="View">${ICON.grid}</summary><div class="menu-panel">
@@ -188,6 +190,7 @@ function buildDmUi(): void {
         <button class="icon" data-act="nested" aria-label="Continuous world" aria-pressed="true" data-tip="Continuous world" data-tip-sub="Maps stand in the whole valley; off opens each map alone in the mist">${ICON.map}<span>Continuous world</span></button>
         <button class="icon" data-act="labels" aria-label="Labels: keys / all / none" data-tip="Labels"><i></i><span>Labels</span></button>
         <button class="icon" data-act="lock" aria-label="Player camera follows DM" data-tip="Player camera follows DM"><i></i><span>Players follow my camera</span></button>
+        <button class="icon" data-act="web-tv" hidden aria-label="Show the players' web on the Player Display" aria-pressed="false" data-tip="Players' web on the display" data-tip-sub="Only what the party knows">${ICON.web}<span>Players' web on display</span></button>
         <button class="icon" data-act="display" aria-label="Open Player Display" data-tip="Open Player Display">${ICON.display}<span>Player display</span></button>
         <button class="icon" data-act="display-here" aria-label="Use this window as the Player Display" data-tip="Turn this window into the Player Display. Open mistLAB a second time for the DM tools.">${ICON.display}<span>This window is the display</span></button>
       </div></details>
@@ -459,6 +462,7 @@ function buildDmUi(): void {
     { const r = top.querySelector<HTMLInputElement>('[data-opt="gridOpacity"]')!; if (document.activeElement !== r) r.value = String(Math.round(app.gridOpacity * 100)); }
     slot('lock', app.lockPlayerCamera ? ICON.lock : ICON.unlock);
     top.querySelector('[data-act="lock"]')!.setAttribute('aria-pressed', String(app.lockPlayerCamera));
+    top.querySelector('[data-act="web-tv"]')!.setAttribute('aria-pressed', String(app.webOnDisplay));
     top.querySelector('details[data-menu="tools"]')!.classList.toggle('active', app.tool !== 'none');
     minimap.draw();
     cam.querySelector('[data-cam="follow"]')!.setAttribute('aria-pressed', String(app.follow));
@@ -504,10 +508,16 @@ function buildDmUi(): void {
       case 'lock': app.lockPlayerCamera = !app.lockPlayerCamera; app.layoutChanged(); break;
       case 'display-here': try { sessionStorage.setItem('mistlab.display', 'player'); location.reload(); } catch { /* storage blocked */ } break;
       case 'display': window.open(`${location.pathname}?display=player&scene=${encodeURIComponent(app.cur?.path ?? '')}`, 'mistlab-player', 'popup,width=1280,height=800'); break;
+      case 'web': web.toggle(); break;
+      case 'web-tv': app.showWebOnDisplay(!app.webOnDisplay); break;
       case 'help': showHelp(); break;
     }
     refresh();
   });
+  // The relationship web (ui/webOverlay.ts): its buttons appear only when the DM keeps a web beside the app.
+  const web = webOverlay('dm', { onDisplay: () => app.webOnDisplay, setOnDisplay: (on) => { app.showWebOnDisplay(on); refresh(); } });
+  void hasWeb('dm').then((ok) => { if (ok) top.querySelector<HTMLElement>('[data-act="web"]')!.hidden = false; });
+  void hasWeb('player').then((ok) => { if (ok) top.querySelector<HTMLElement>('[data-act="web-tv"]')!.hidden = false; });
 
   // Rooms sheet (right side): every area key by level, revealed state, tap = go, eye = reveal/hide.
   let roomsSheet: HTMLElement | null = null;
@@ -866,4 +876,20 @@ function buildDisplayUi(): void {
   b.addEventListener('click', () => { void document.documentElement.requestFullscreen?.().catch(() => {}); });
   addEventListener('pointermove', wake); addEventListener('fullscreenchange', () => { b.hidden = !!document.fullscreenElement; });
   wake();
+  // The players' web (ui/webOverlay.ts): the DM window shows it and puts it away; a button here does the same by hand.
+  // This window only ever opens the players' page, and only when that page is there and stamped for players.
+  void hasWeb('player').then((ok) => {
+    if (!ok) return;
+    const web = webOverlay('player');
+    app.onWeb = (open) => { if (open) web.open(); else web.close(); };
+    const w = document.createElement('button');
+    w.className = 'display-full display-web'; w.type = 'button'; w.textContent = 'Web';
+    w.setAttribute('aria-label', 'What the party knows');
+    document.body.append(w);
+    w.addEventListener('click', () => web.toggle());
+    addEventListener('pointermove', () => { w.classList.add('on'); clearTimeout(tw); tw = window.setTimeout(() => w.classList.remove('on'), 3500); });
+    // a display opened after the DM asked: ask again so the answer carries the web's state
+    app.helloDm();
+  });
+  let tw = 0;
 }

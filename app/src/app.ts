@@ -2482,9 +2482,16 @@ export class App {
   /** On the display: ask the DM window for the state again (it answers every hello). */
   helloDm(): void { if (this.mode === 'player') this.channel.send({ kind: 'hello' }); }
   onHeardDm?: () => void;
+  /** DM window: the players' web is up on the display. The message says only show or put away; the display opens its
+   *  own page (core/webPage.ts), so the DM's web cannot be sent there. */
+  webOnDisplay = false;
+  showWebOnDisplay(on: boolean): void { if (this.mode !== 'dm') return; this.webOnDisplay = on; this.channel.send({ kind: 'web', open: on }); }
+  /** On the display: the DM window asked for the players' web to be shown or put away. */
+  onWeb?: (open: boolean) => void;
   private async onMsg(m: Msg): Promise<void> {
-    if (this.mode === 'dm') { if (m.kind === 'hello') this.broadcast(); return; }
+    if (this.mode === 'dm') { if (m.kind === 'hello') { this.broadcast(); if (this.webOnDisplay) this.channel.send({ kind: 'web', open: true }); } return; }
     if (m.kind !== 'hello') { this.heardDm = Date.now(); this.onHeardDm?.(); }
+    if (m.kind === 'web') { this.onWeb?.(m.open); return; }
     if (m.kind === 'state') {
       const seq = ++this.displayStateSeq;
       // Even a message for the current map supersedes a pending open of another campaign.
