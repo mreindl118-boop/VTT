@@ -623,6 +623,11 @@ function buildDmUi(): void {
   // Right-click the map (not a token): add things right there. The characters and the module's fights come with the
   // build when the page carries them (window.__MISTLAB_PACKS__: the owner's party and encounter packs, never in git).
   const packs = (window as unknown as { __MISTLAB_PACKS__?: { party?: import('./core/partyPack').PartyPack; encounters?: import('./core/encounterPack').Pack } }).__MISTLAB_PACKS__;
+  // What the party saw from the road at the end of Session 0: the village and the castle on its spire. The players'
+  // side draws a place in the distance only once it is known to them.
+  if (packs) queueMicrotask(() => void ready.then(() => {
+    for (const pin of ATLAS.pins) if (pin.campaign === app.campaign.id && /ravenloft|village of barovia/i.test(`${pin.key} ${(pin as { name?: string }).name ?? ''} ${(pin as { title?: string }).title ?? ''}`) && !app.pinsRevealed.has(pin.key)) app.revealPin(pin.key, true);
+  }));
   if (packs?.party) queueMicrotask(() => void ready.then(async () => {
     const ids = new Set(app.state.roster.map((r) => r.id));
     if (packs.party!.characters.every((c) => ids.has(c.id))) return;
@@ -844,6 +849,10 @@ function buildDisplayUi(): void {
     back.addEventListener('click', () => { try { sessionStorage.removeItem('mistlab.display'); } catch { /* */ } location.reload(); });
     document.body.append(back);
   }
+  // the players' own minimap: the rooms they have found and where the party stands
+  const mm = buildMinimap(app, document.body, () => {}, true);
+  app.onCameraUi = () => mm.draw();
+  window.setInterval(() => mm.draw(), 1500);
   // Whether a DM window is talking to this one: "Waiting for the DM window" stays up until it is, so a display opened
   // on its own (or a second DM window mistaken for it) is plain to see.
   const note = document.createElement('div');

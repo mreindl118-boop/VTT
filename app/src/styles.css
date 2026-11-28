@@ -815,3 +815,8 @@ svg.e { width: 22px; height: 22px; fill: currentColor; flex: none; }
 .addmenu .am-list button { padding: 6px 12px; }
 .addmenu .am-note { margin: 2px 12px 6px; font-size: 12px; color: var(--ink-2); }
 .addmenu .am-fights { padding: 4px 0; } .addmenu .am-fights summary { padding: 8px 12px; cursor: pointer; font-size: 14px; } .addmenu .am-fights button { width: 100%; }
+
+body .minimap.mm-players { display: flex !important; position: fixed; z-index: 20; left: 12px; bottom: 12px; width: min(260px, 22vw); pointer-events: none; opacity: .92; }
+.minimap.mm-players canvas { cursor: default; }
+.nestcard { left: calc(min(300px, 32vw) + 22px); }
+@media (max-width: 700px) { .nestcard { left: 8px; bottom: calc(25vh + 76px); } }

@@ -2177,12 +2177,12 @@ export class App {
     return { north: -north, pxPerFt: px };
   }
   /** The current level as flat outlines for the minimap: floor, terrain (with its surface), rooms, walls, the party. */
-  plan(): { floor: Vec2[][]; terrain: { poly: Vec2[]; floor?: string }[]; rooms: Vec2[][]; walls: [Vec2, Vec2][]; party?: Vec2; north: [number, number] } | null {
+  plan(): { floor: Vec2[][]; terrain: { poly: Vec2[]; floor?: string }[]; rooms: Vec2[][]; known: boolean[]; pcs: { pos: Vec2; color: string }[]; walls: [Vec2, Vec2][]; party?: Vec2; north: [number, number] } | null {
     if (!this.cur) return null;
     const l = this.level, g = this.cur.grid.levels[l.id];
     const n = l.north ?? '-z', north: [number, number] = n === '+z' ? [0, 1] : n === '-x' ? [-1, 0] : n === '+x' ? [1, 0] : [0, -1];
     const party = this.tokensHere().find((t) => t.role === 'party');
-    return { floor: g.floorPolygons as Vec2[][], terrain: (l.terrain ?? []).map((t) => ({ poly: t.polygon as Vec2[], floor: t.floor })), rooms: l.rooms.map((r) => r.polygon as Vec2[]), walls: l.walls.map((w) => [w.a as Vec2, w.b as Vec2]), party: party?.pos, north };
+    return { floor: g.floorPolygons as Vec2[][], terrain: (l.terrain ?? []).map((t) => ({ poly: t.polygon as Vec2[], floor: t.floor })), rooms: l.rooms.map((r) => r.polygon as Vec2[]), known: l.rooms.map((r) => this.isRevealed(r.key)), pcs: this.tokensHere().filter((t) => t.role === 'pc').map((t) => ({ pos: t.pos, color: t.color })), walls: l.walls.map((w) => [w.a as Vec2, w.b as Vec2]), party: party?.pos, north };
   }
   /** Where the camera looks on the ground: the four screen corners dropped onto the level's floor plane (null where a corner sees sky). */
   cameraGround(): (Vec2 | null)[] {
