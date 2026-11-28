@@ -2409,8 +2409,14 @@ export class App {
     this.displayPending = undefined;
   }
 
+  /** On the display: when the DM window was last heard from (0: never), for its "connected" marker. */
+  heardDm = 0;
+  /** On the display: ask the DM window for the state again (it answers every hello). */
+  helloDm(): void { if (this.mode === 'player') this.channel.send({ kind: 'hello' }); }
+  onHeardDm?: () => void;
   private async onMsg(m: Msg): Promise<void> {
     if (this.mode === 'dm') { if (m.kind === 'hello') this.broadcast(); return; }
+    if (m.kind !== 'hello') { this.heardDm = Date.now(); this.onHeardDm?.(); }
     if (m.kind === 'state') {
       const seq = ++this.displayStateSeq;
       // Even a message for the current map supersedes a pending open of another campaign.

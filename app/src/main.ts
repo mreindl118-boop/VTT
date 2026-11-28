@@ -726,8 +726,16 @@ function buildDisplayUi(): void {
   b.className = 'display-full'; b.type = 'button'; b.textContent = 'Full screen';
   b.setAttribute('aria-label', 'Full screen');
   document.body.append(b);
+  // Whether a DM window is talking to this one: "Waiting for the DM window" stays up until it is, so a display opened
+  // on its own (or a second DM window mistaken for it) is plain to see.
+  const note = document.createElement('div');
+  note.className = 'display-link wait'; note.textContent = 'Player display · waiting for the DM window';
+  document.body.append(note);
+  app.onHeardDm = () => { if (note.classList.contains('wait')) { note.classList.remove('wait'); note.textContent = 'Player display · connected'; wake(); } };
+  // a display opened before the DM window keeps asking until one answers
+  const ask = window.setInterval(() => { if (app.heardDm) clearInterval(ask); else app.helloDm(); }, 2000);
   let t = 0;
-  const wake = () => { b.classList.add('on'); clearTimeout(t); t = window.setTimeout(() => b.classList.remove('on'), 3500); };
+  const wake = () => { b.classList.add('on'); note.classList.add('on'); clearTimeout(t); t = window.setTimeout(() => { b.classList.remove('on'); note.classList.remove('on'); }, 3500); };
   b.addEventListener('click', () => { void document.documentElement.requestFullscreen?.().catch(() => {}); });
   addEventListener('pointermove', wake); addEventListener('fullscreenchange', () => { b.hidden = !!document.fullscreenElement; });
   wake();

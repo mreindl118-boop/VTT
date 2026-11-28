@@ -788,3 +788,6 @@ svg.e { width: 22px; height: 22px; fill: currentColor; flex: none; }
 .display-full { position: fixed; right: 16px; bottom: 16px; z-index: 30; padding: 10px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,.35); background: rgba(20,18,24,.72); color: #f3ead8; font: 600 15px/1 system-ui, sans-serif; cursor: pointer; opacity: 0; transition: opacity .3s; pointer-events: none; }
 .display-full.on { opacity: 1; pointer-events: auto; }
 .display-full[hidden] { display: none; }
+.display-link { position: fixed; left: 16px; bottom: 16px; z-index: 30; padding: 8px 12px; border-radius: 10px; background: rgba(20,18,24,.72); color: #f3ead8; font: 600 14px/1 system-ui, sans-serif; opacity: 0; transition: opacity .3s; pointer-events: none; }
+.display-link.on, .display-link.wait { opacity: 1; }
+.display-link.wait { color: #ffd27a; }

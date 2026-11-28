@@ -13,6 +13,7 @@ const PORT = Number(process.env.MISTLAB_PORT ?? 5650);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' };
 // each map opens alone (nested=0): on a TV that is the lighter view, and a building never takes the map from its town
 const url = `http://127.0.0.1:${PORT}/?nosw&nested=0`;
+const display = `http://127.0.0.1:${PORT}/?nosw&nested=0&display=player`;
 
 const server = createServer(async (req, res) => {
   try {
@@ -29,17 +30,23 @@ const server = createServer(async (req, res) => {
 });
 const open = () => {
   if (process.env.MISTLAB_NO_OPEN) return;
-  const run = (cmd, args) => { try { spawn(cmd, args, { detached: true, stdio: 'ignore', shell: process.platform === 'win32' }).unref(); } catch { /* the address is printed below */ } };
-  if (process.platform === 'win32') run('start', ['""', url]);
-  else if (process.platform === 'darwin') run('open', [url]);
-  else run('xdg-open', [url]);
+  const run = (cmd, args) => { try { spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref(); } catch { /* the address is printed below */ } };
+  const go = (u) => {
+    // no shell on Windows: cmd would cut the address at its first & (rundll32 hands it to the default browser whole)
+    if (process.platform === 'win32') run('rundll32', ['url.dll,FileProtocolHandler', u]);
+    else if (process.platform === 'darwin') run('open', [u]);
+    else run('xdg-open', [u]);
+  };
+  go(url);
+  // the players' window too, a moment later (the tab titled "mistLAB · Player Display"): drag it to the TV
+  setTimeout(() => go(display), 2500);
 };
 server.on('error', (e) => {
   // already running (a second double-click): just open the window again
-  if (e.code === 'EADDRINUSE') { console.log(`mistLAB is already running at ${url}`); open(); setTimeout(() => process.exit(0), 500); }
+  if (e.code === 'EADDRINUSE') { console.log(`mistLAB is already running at ${url}`); open(); setTimeout(() => process.exit(0), 4000); }
   else { console.error(e.message); process.exit(1); }
 });
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`mistLAB is running at ${url}\nKeep this window open while you play. Close it to stop.`);
+  console.log(`mistLAB is running at ${url}\nTwo tabs open: mistLAB (yours) and mistLAB · Player Display (drag that one to the TV).\nKeep this window open while you play. Close it to stop.`);
   open();
 });
