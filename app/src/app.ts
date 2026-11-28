@@ -2096,10 +2096,10 @@ export class App {
     // A right-click that did not drag (a right drag turns the camera): the DM's menu for the token under it, else what
     // a tap on the thing there opens (its card: what it is, its notes, what can be done with it).
     let rc: { x: number; y: number } | null = null;
-    el.addEventListener('pointerdown', (e) => { rc = e.button === 2 && e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null; });
+    el.addEventListener('pointerdown', (e) => { rc = e.button === 2 && e.pointerType !== 'touch' ? { x: e.clientX, y: e.clientY } : null; });
     el.addEventListener('pointerup', (e) => {
       const d = rc; rc = null;
-      if (!d || e.button !== 2 || this.mode !== 'dm' || this.restricted || !this.cur || Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 6) return;
+      if (!d || e.button !== 2 || this.mode !== 'dm' || this.restricted || !this.cur || Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 18) return;
       const hit = this.pick(e), fp = this.floorPoint(e);
       const id = (hit && findUp(hit.object, 'tokenId') as string | undefined) || (fp && this.tokensHere().find((t) => Math.hypot(t.pos[0] - fp[0], t.pos[1] - fp[1]) <= baseRingFt(t.size) / 2 + 1)?.id);
       if (id) { if (this.state.tokens.find((t) => t.id === id)?.role !== 'party') this.onTokenMenu?.(id, e.clientX, e.clientY); return; }

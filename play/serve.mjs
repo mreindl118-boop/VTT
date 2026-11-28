@@ -11,9 +11,9 @@ const root = resolve(process.argv[2] ?? join(here, 'app'));
 // A fixed port: the browser keeps the campaign by address, so the same address finds the same save next time.
 const PORT = Number(process.env.MISTLAB_PORT ?? 5650);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' };
-// each map opens alone (nested=0): on a TV that is the lighter view, and a building never takes the map from its town
-const url = `http://127.0.0.1:${PORT}/?nosw&nested=0`;
-const display = `http://127.0.0.1:${PORT}/?nosw&nested=0&display=player`;
+// the continuous valley with its nested maps, as in the app itself
+const url = `http://127.0.0.1:${PORT}/?nosw`;
+const display = `http://127.0.0.1:${PORT}/?nosw&display=player`;
 
 const server = createServer(async (req, res) => {
   try {
