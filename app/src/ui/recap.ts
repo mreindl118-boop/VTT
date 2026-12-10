@@ -81,7 +81,9 @@ export async function playRecap(app: App, recap: Recap, opts: PlayOptions): Prom
   let muted = localStorage.getItem('mistlab.recapSound') === 'off', audio: AudioContext | null = null, bus: GainNode | null = null, playing: GainNode | null = null;
   const sound = soundState();
   try { audio = new AudioContext(); bus = audio.createGain(); bus.gain.value = muted ? 0 : 1; bus.connect(soundBus(audio)); } catch { audio = null; }
-  const hush = (sec: number): void => { if (!audio || !playing) return; const g = playing.gain, now = audio.currentTime; g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(0, now + sec); playing = null; };
+  const hush = (sec: number): void => { if (!audio || !playing) return; const g = playing.gain, now = audio.currentTime; g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(0, now + sec);
+    // let the beat's notes go once it is silent: left connected, finished notes keep being processed and the piano slows the page
+    const done = playing; playing = null; setTimeout(() => done.disconnect(), (sec + 2) * 1000); };
   const music = (b: RecapBeat, ms: number): void => {
     if (!audio || !bus) return;
     hush(0.12); void audio.resume().catch(() => {});
