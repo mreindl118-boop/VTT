@@ -20,9 +20,9 @@ body.recap-on:has(.recap-ctl.on) { cursor: auto; }
 .recap-bars i:last-child { bottom: 0; transform-origin: bottom; }
 .recap.scene .recap-bars i { transform: none; }
 .recap-vignette { position: absolute; inset: 0; opacity: 0; transition: opacity .6s;
-  background: radial-gradient(ellipse at 50% 45%, transparent 48%, rgba(8, 5, 10, .62) 100%), radial-gradient(rgba(0, 0, 0, .16) 1px, transparent 1.4px) 0 0 / 5px 5px; }
+  background: radial-gradient(ellipse at 50% 45%, transparent 58%, rgba(8, 5, 10, .42) 100%), radial-gradient(rgba(0, 0, 0, .16) 1px, transparent 1.4px) 0 0 / 5px 5px; }
 .recap.scene .recap-vignette { opacity: 1; }
-.recap[data-tone='scary'].scene .recap-vignette { background: radial-gradient(ellipse at 50% 45%, transparent 34%, rgba(40, 0, 0, .78) 100%), radial-gradient(rgba(0, 0, 0, .2) 1px, transparent 1.4px) 0 0 / 5px 5px; animation: recap-dread 3.2s ease-in-out infinite; }
+.recap[data-tone='scary'].scene .recap-vignette { background: radial-gradient(ellipse at 50% 45%, transparent 46%, rgba(40, 0, 0, .6) 100%), radial-gradient(rgba(0, 0, 0, .2) 1px, transparent 1.4px) 0 0 / 5px 5px; animation: recap-dread 3.2s ease-in-out infinite; }
 @keyframes recap-dread { 50% { opacity: .78; } }
 
 /* the corner: which session the moment is from, and how far through the recap */
@@ -114,3 +114,6 @@ body.recap-on #stage .labels > .recap-tag { font-family: 'Alegreya SC', Georgia,
 .recap-sheet .rs-beats li span { opacity: .8; }
 .recap-sheet .rs-beats li:hover { background: rgba(128, 128, 128, .14); }
 .recap-sheet .rs-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+.recap-ctl button.off { opacity: .45; text-decoration: line-through; }
+.recap.scene .recap-caption.in.next { animation: recap-cap .35s ease-out both; }

@@ -2541,7 +2541,7 @@ export class App {
   /** A recap is playing in this window: the table's own state, place and view, kept aside untouched while the recap
    *  stands its moments on the maps. Nothing of a recap is saved or sent as the table's state, and the table's state is
    *  back, exactly, when it ends. */
-  private recapKeep?: { state: CampaignState; campaign: string; path: string; level: string; view: 'dm' | 'players'; grid: GridMode; follow: boolean; t: number; cam: THREE.Vector3; target: THREE.Vector3 };
+  private recapKeep?: { state: CampaignState; roster: Sheet[]; campaign: string; path: string; level: string; view: 'dm' | 'players'; grid: GridMode; follow: boolean; t: number; cam: THREE.Vector3; target: THREE.Vector3 };
   get recapOn(): boolean { return !!this.recapKeep; }
   /** Recap messages from the other window (the display's "play" and remote taps, the DM's "where it is"). */
   onRecapMsg?: (m: Extract<Msg, { kind: 'recap' }>) => void;
@@ -2553,7 +2553,7 @@ export class App {
     if (this.recapKeep || !this.cur) return false;
     if (this.mode === 'dm') await this.flush().catch(() => {});
     this.select(null); this.stopPlacing(); this.clearRuler(); this.tool = 'none';
-    this.recapKeep = { state: this.state, campaign: this.campaign.id, path: this.cur.path, level: this.levelId, view: this.view, grid: this.gridMode, follow: this.follow, t: this.t,
+    this.recapKeep = { state: this.state, roster, campaign: this.campaign.id, path: this.cur.path, level: this.levelId, view: this.view, grid: this.gridMode, follow: this.follow, t: this.t,
       cam: this.world.toAbsolute(this.world.camera.position), target: this.world.toAbsolute(this.world.controls.target) };
     this.state = { ...newCampaign(this.campaign.id), roster, clock: this.state.clock, world: this.state.world, worldRevealed: this.state.worldRevealed };
     this.view = 'players'; this.gridMode = 'off'; this.follow = false;
@@ -2565,11 +2565,13 @@ export class App {
    *  tokens, the found rooms and the fight are the recap's. Resolves to whether the map is up. */
   async stageRecap(path: string, level: string | undefined, stage: Pick<CampaignState, 'tokens' | 'reveals' | 'encounter'>, clock?: { day?: number; hour?: number }, at?: Vec2): Promise<boolean> {
     const k = this.recapKeep; if (!k) return false;
-    if (campaignOf(path).id !== k.campaign) return false; // a recap stays in its own campaign (and its save)
+    // a map of another campaign may stand in for somewhere off the table's own maps ("a hotel far from here"): it
+    // opens in its own look, its save is read and never written (useCampaign saves nothing while a recap plays), and
+    // the end of the recap opens the table's own map again
     if (this.cur?.path !== path && !(await this.open(path, level, at))) return false;
     if (this.recapKeep !== k || this.cur?.path !== path) return false;
     const base = k.state.clock ?? this.clock;
-    this.state = { ...newCampaign(this.campaign.id), roster: this.state.roster, world: k.state.world, worldRevealed: k.state.worldRevealed,
+    this.state = { ...newCampaign(this.campaign.id), roster: k.roster, world: k.state.world, worldRevealed: k.state.worldRevealed,
       clock: { ...base, day: clock?.day ?? base.day, hour: clock?.hour ?? base.hour }, ...stage };
     this.applySky();
     if (level && level !== this.levelId && this.cur.levels.has(level)) this.setLevel(level);

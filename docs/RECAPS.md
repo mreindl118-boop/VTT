@@ -47,11 +47,12 @@ Everything in a recap is shown to the players, so a recap is written only from w
 | `id` | no | A slug for messages (`s01-broom`). |
 | `splash` | yes | The shouted word or two. A beat without one is skipped. |
 | `sub` | no | The line underneath: what actually happened. |
+| `lines` | no | More of the story: lines shown in turn after `sub`, one at a time, like a silent film's title cards. Each adds time to the beat to be read. |
 | `kicker` | no | A small line over the splash ("And then", "That night"). |
 | `tone` | no | `scary`, `goofy`, `cute`, `grim` or `heroic`: the colours, the lettering and how the splash arrives. Default `grim`. |
 | `session` | no | The session the moment is from, shown in the corner. |
 | `seconds` | no | How long the staged moment (or the card, for a beat with no map) holds. Default by the length of its words, 4 to 14. |
-| `scene` | no | The map it is staged on (a path under `locations/`, e.g. `appB/death-house`). Left out, the beat is a card on its own. A recap stays inside the open campaign. |
+| `scene` | no | The map it is staged on (a path under `locations/`, e.g. `appB/death-house`). Left out, the beat is a card on its own. A map of another campaign may stand in for a place the table's own maps do not have (a hotel far away): it opens in its own look, its save is read and never written, and the party still stands as the recap's own roster. |
 | `level` | no | The map's level id. Default its first. |
 | `rooms` | no | Keys of the rooms shown lit and found. Outdoor maps need none. |
 | `hour`, `day` | no | The hour (0 to 24) and day the sky and light are set to. |
@@ -65,10 +66,13 @@ Everything in a recap is shown to the players, so a recap is written only from w
 | `who` | yes | A roster sheet id (a party pack's character, e.g. `pc-tb`: their own miniature) or a creature id (`specter`). |
 | `at` | yes | `[x, z]` in the map's feet. |
 | `to`, `move` | no | Where it has walked to, and when, as two fractions of the beat (default the whole beat). |
+| `path` | no | The points it walks through on the way (round a corner, through a door), `[[x, z], ...]`. It walks at an even pace, bobbing at its step, facing the way it goes. |
+| `hits` | no | Moments it is struck, as fractions of the beat: it reels back from what it faces. |
+| `goneAt` | no | It is gone (destroyed, out of sight) from this fraction of the beat. |
 | `look` | no | A spot it faces. Left out, it faces the way it walks. |
 | `pose` | no | `rest` (weapons away), `fight`, or `down`. |
 | `downAt`, `appearAt` | no | It falls, or first shows, this far through the beat (0 to 1). |
-| `act` | no | A little business: `spin`, `hop`, `shake`, `sway`. |
+| `act` | no | A little business: `spin`, `hop`, `shake`, `sway`, `attack` (lunges at what it faces and back, about once in 1.4 s), `cower` (shrinks back, trembling). |
 | `as`, `label` | no | A creature's player-known name (it also picks the look that name has), and whether to show a tag. |
 | `size` | no | A creature size, when the figure should stand on a bigger base. |
 | `up` | no | Feet above the floor, for a piece on a ledge, a dais or a stair. Pieces stand on the floor's level otherwise, and sink into anything raised. |
@@ -90,3 +94,12 @@ A recap uses the miniatures and poses the app already has; it adds none.
 - No sound.
 - Actors walk in straight lines and do not animate their limbs; a walk is a slide with an optional hop.
 - Tried in a desktop browser with software rendering only: not on Matt's laptop, a TV, or a phone.
+
+## Music
+
+The recap plays with a picture-house pianist on an old upright tack piano (`app/src/ui/recapSound.ts`): a sting as each
+splash lands, then a tune by the beat's tone, taken up where that tune last stopped. The tunes are public-domain
+compositions set by hand (Joplin's The Entertainer for goofy, Grieg's In the Hall of the Mountain King for scary, Chopin's
+Funeral March for grim, Rossini's William Tell finale for heroic, Brahms' Cradle Song for cute). The piano is made from
+oscillators and noise: no recording, nothing to license or load. The ♪ button mutes it (remembered as
+`mistlab.recapSound`). `renderRecapSound` renders a whole soundtrack offline for a video.

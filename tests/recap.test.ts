@@ -1,7 +1,7 @@
 // Recaps (core/recap.ts): the file check, a beat's timing, where its actors stand and face, its camera, the tokens it
 // stands on the map, and the check of its words against what the players have not been told.
 import { describe, expect, it } from 'vitest';
-import { actorAt, actorDown, actorFacing, actorHere, beatSeconds, cameraAt, cuesOf, eyeOf, lintRecap, stageOf, validateRecap, wordsOf, type RecapBeat, type RecapContext } from '../app/src/core/recap';
+import { actorAt, actorDown, actorFacing, actorHere, actorReel, beatSeconds, cameraAt, cuesOf, eyeOf, lintRecap, stageOf, validateRecap, wordsOf, type RecapBeat, type RecapContext } from '../app/src/core/recap';
 import type { Sheet } from '../app/src/state/campaign';
 
 const ctx: RecapContext = {
@@ -75,10 +75,35 @@ describe('a beat in time', () => {
 
   it('moves an actor only inside its move, easing in and out', () => {
     const a = beat.actors![0];
-    expect(actorAt(a, 0.1)).toEqual({ pos: [0, 0], moving: false });
+    expect(actorAt(a, 0.1)).toMatchObject({ pos: [0, 0], moving: false });
     expect(actorAt(a, 0.45).pos[0]).toBeCloseTo(5);
     expect(actorAt(a, 0.45).moving).toBe(true);
-    expect(actorAt(a, 0.9)).toEqual({ pos: [10, 0], moving: false });
+    expect(actorAt(a, 0.9)).toMatchObject({ pos: [10, 0], moving: false });
+  });
+
+  it('walks a path through its points at an even pace, facing the way it goes', () => {
+    const a = { who: 'pc-a', at: [0, 0] as [number, number], path: [[10, 0]] as [number, number][], to: [10, 10] as [number, number] };
+    expect(actorAt(a, 0.5).pos[0]).toBeCloseTo(10); expect(actorAt(a, 0.5).pos[1]).toBeCloseTo(0);
+    expect(actorAt(a, 0.3).pos[1]).toBe(0);
+    expect(actorFacing(a, actorAt(a, 0.3).pos, 0.3)).toBeCloseTo(Math.PI / 2); // along +x
+    expect(actorFacing(a, actorAt(a, 0.7).pos, 0.7)).toBeCloseTo(0); // then along +z
+    expect(actorFacing(a, [10, 10], 1)).toBeCloseTo(0); // standing at the end: the way it last walked
+    expect(actorAt(a, 1).pos).toEqual([10, 10]);
+  });
+
+  it('reels from a blow for a moment, and is gone when it is gone', () => {
+    const a = { who: 'specter', at: [0, 0] as [number, number], hits: [0.5], goneAt: 0.8 };
+    expect(actorReel(a, 0.49, 10000)).toBe(0);
+    expect(actorReel(a, 0.5, 10000)).toBeCloseTo(1);
+    expect(actorReel(a, 0.52, 10000)).toBeGreaterThan(0);
+    expect(actorReel(a, 0.6, 10000)).toBe(0);
+    expect(actorHere(a, 0.79)).toBe(true); expect(actorHere(a, 0.8)).toBe(false);
+  });
+
+  it('gives each further line of the story time to be read, and lints it', () => {
+    const b: RecapBeat = { id: 'x', splash: 'Hi', scene: 'house', lines: ['One two three four five six', 'Seven'] };
+    expect(beatSeconds(b)).toBeCloseTo(6 + 3.2 + 3.2);
+    expect(lintRecap({ schema: 1, kind: 'recap', title: 't', beats: [b] }, ['seven'])).toHaveLength(1);
   });
 
   it('faces an actor along its move, or at what it looks at, or leaves it as built', () => {
