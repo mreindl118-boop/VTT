@@ -189,6 +189,7 @@ function buildDmUi(): void {
         <button class="icon" data-act="labels" aria-label="Labels: keys / all / none" data-tip="Labels"><i></i><span>Labels</span></button>
         <button class="icon" data-act="lock" aria-label="Player camera follows DM" data-tip="Player camera follows DM"><i></i><span>Players follow my camera</span></button>
         <button class="icon" data-act="display" aria-label="Open Player Display" data-tip="Open Player Display">${ICON.display}<span>Player display</span></button>
+        <button class="icon" data-act="recap" aria-label="Session recap" data-tip="Session recap" data-tip-sub="Play the story so far, here or on the Player Display">${ICON.display}<span>Session recap</span></button>
         <button class="icon" data-act="display-here" aria-label="Use this window as the Player Display" data-tip="Turn this window into the Player Display. Open mistLAB a second time for the DM tools.">${ICON.display}<span>This window is the display</span></button>
       </div></details>
     </div>`;
@@ -502,6 +503,7 @@ function buildDmUi(): void {
       case 'mist': app.world.setFog(!app.world.fogOn); top.querySelector('[data-act="mist"]')!.setAttribute('aria-pressed', String(app.world.fogOn)); app.layoutChanged(); break;
       case 'labels': app.labelMode = app.labelMode === 'keys' ? 'all' : app.labelMode === 'all' ? 'none' : 'keys'; app.applySlider(); break;
       case 'lock': app.lockPlayerCamera = !app.lockPlayerCamera; app.layoutChanged(); break;
+      case 'recap': void import('./ui/recapSheet').then((m) => m.openRecapSheet(app)); break;
       case 'display-here': try { sessionStorage.setItem('mistlab.display', 'player'); location.reload(); } catch { /* storage blocked */ } break;
       case 'display': window.open(`${location.pathname}?display=player&scene=${encodeURIComponent(app.cur?.path ?? '')}`, 'mistlab-player', 'popup,width=1280,height=800'); break;
       case 'help': showHelp(); break;
@@ -849,6 +851,7 @@ function buildDisplayUi(): void {
     back.addEventListener('click', () => { try { sessionStorage.removeItem('mistlab.display'); } catch { /* */ } location.reload(); });
     document.body.append(back);
   }
+  void import('./ui/recapSheet').then((m) => m.installRecapDisplay(app)); // a recap the DM window sends plays here
   // the players' own minimap: the rooms they have found and where the party stands
   const mm = buildMinimap(app, document.body, () => {}, true);
   app.onCameraUi = () => mm.draw();

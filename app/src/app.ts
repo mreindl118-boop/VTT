@@ -221,7 +221,7 @@ export class App {
   }
   /** Switch to a campaign and its save (only the authoritative DM saves the old campaign). */
   private useCampaign(c: Campaign, state: CampaignState): void {
-    if (this.mode === 'dm' && this.cur && c.id !== this.campaign.id) { clearTimeout(this.saveTimer); void idbSet(storeKey(this.campaign.id), this.state).catch(() => {}); }
+    if (this.mode === 'dm' && this.cur && c.id !== this.campaign.id && !this.recapKeep) { clearTimeout(this.saveTimer); void idbSet(storeKey(this.campaign.id), this.state).catch(() => {}); }
     this.campaign = c;
     // another campaign, another valley: the old one goes, the new one is built when one of its maps opens in it
     if (this.stage && this.stage.campaign.id !== c.id) { this.stage.dispose(); this.stage = undefined; }
@@ -524,7 +524,7 @@ export class App {
       // (and the maps it hangs in: a building's town stays while the building is active)
       pinned: () => new Set(this.cur ? [this.cur.path, ...this.chainOf(this.cur.path)] : []),
       activePath: () => this.cur?.path,
-      autoActivate: () => this.mode === 'dm',
+      autoActivate: () => this.mode === 'dm' && !this.recapKeep, // a recap's camera looks; its beats say which map is up
       busy: () => this.world.userMoving,
       measured: (list) => { const st = this.stage; if (st) for (const s of list) st.viewDetail(s.path, s.inView ? s.px / s.units : 0); },
       cancel: (p) => { const t = this.streams.get(p); if (t) t.cancelled = true; },
@@ -1699,12 +1699,12 @@ export class App {
     this.recompute();
     this.broadcast();
     clearTimeout(this.saveTimer);
-    this.saveTimer = window.setTimeout(() => void idbSet(storeKey(this.campaign.id), this.state), 150);
+    if (!this.recapKeep) this.saveTimer = window.setTimeout(() => void idbSet(storeKey(this.campaign.id), this.state), 150); // a recap's stage is never saved
     this.onChange?.();
   }
 
   /** Awaitable save (tests, pagehide). */
-  async flush(): Promise<void> { clearTimeout(this.saveTimer); await idbSet(storeKey(this.campaign.id), this.state); }
+  async flush(): Promise<void> { clearTimeout(this.saveTimer); if (this.recapKeep) return; await idbSet(storeKey(this.campaign.id), this.state); }
 
   toggleRoom(key: string): void {
     const loc = this.cur!.scene.location;
@@ -2431,7 +2431,7 @@ export class App {
   // ------------------------------------------------------------------ Player Display sync
 
   private broadcast(): void {
-    if (this.mode !== 'dm' || !this.cur) return;
+    if (this.mode !== 'dm' || !this.cur || this.recapKeep) return; // a recap in this window is this window's alone
     // the room the DM entered from travels too, so the display draws the surroundings round the same spot
     const look = this.home && this.cur.path !== this.home ? { home: this.home, level: this.homeLevel } : undefined;
     this.channel.send({ kind: 'state', state: this.state, location: this.cur.path, level: this.levelId, from: this.enteredFrom?.child === this.cur.path ? this.enteredFrom : undefined, nested: this.nested, camLocked: this.lockPlayerCamera, look });
@@ -2441,7 +2441,7 @@ export class App {
   }
   /** Tell the display which token is picked up: one the players can see, else none. */
   private sendSelect(): void {
-    if (this.mode !== 'dm') return;
+    if (this.mode !== 'dm' || this.recapKeep) return;
     const t = this.selected ? this.state.tokens.find((x) => x.id === this.selected) : undefined;
     this.channel.send({ kind: 'select', id: t && this.playerSees(t) ? t.id : null });
   }
@@ -2457,7 +2457,7 @@ export class App {
   private restyleGhosts(): void { for (const r of this.resident.values()) if (r !== this.cur && r.ghost?.on) this.ghostify(r, r.ghost.tint); this.syncNest(); }
 
   private sendCamera(now = false): void {
-    if (this.mode !== 'dm' || !this.lockPlayerCamera) return;
+    if (this.mode !== 'dm' || !this.lockPlayerCamera || this.recapKeep) return;
     const send = () => {
       // absolute world feet: each end draws round its own anchor
       const c = this.world.toAbsolute(this.world.camera.position), t = this.world.toAbsolute(this.world.controls.target);
@@ -2483,8 +2483,10 @@ export class App {
   helloDm(): void { if (this.mode === 'player') this.channel.send({ kind: 'hello' }); }
   onHeardDm?: () => void;
   private async onMsg(m: Msg): Promise<void> {
+    if (m.kind === 'recap') { if (this.mode === 'player' && m.op !== 'at' && m.op !== 'ended') { this.heardDm = Date.now(); this.onHeardDm?.(); } this.onRecapMsg?.(m); return; }
     if (this.mode === 'dm') { if (m.kind === 'hello') this.broadcast(); return; }
     if (m.kind !== 'hello') { this.heardDm = Date.now(); this.onHeardDm?.(); }
+    if (this.recapKeep) return; // a recap is playing here: the table's state waits (endRecap asks for it again)
     if (m.kind === 'state') {
       const seq = ++this.displayStateSeq;
       // Even a message for the current map supersedes a pending open of another campaign.
@@ -2532,6 +2534,68 @@ export class App {
       this.lowWalls = m.lowWalls; this.cutFt = m.cut; if (m.fog !== undefined) this.world.setFog(m.fog);
       this.applySlider();
     }
+  }
+
+  // ------------------------------------------------------------------ recap (ui/recap.ts)
+
+  /** A recap is playing in this window: the table's own state, place and view, kept aside untouched while the recap
+   *  stands its moments on the maps. Nothing of a recap is saved or sent as the table's state, and the table's state is
+   *  back, exactly, when it ends. */
+  private recapKeep?: { state: CampaignState; campaign: string; path: string; level: string; view: 'dm' | 'players'; grid: GridMode; follow: boolean; t: number; cam: THREE.Vector3; target: THREE.Vector3 };
+  get recapOn(): boolean { return !!this.recapKeep; }
+  /** Recap messages from the other window (the display's "play" and remote taps, the DM's "where it is"). */
+  onRecapMsg?: (m: Extract<Msg, { kind: 'recap' }>) => void;
+  sendRecap(m: Extract<Msg, { kind: 'recap' }>): void { this.channel.send(m); }
+
+  /** Set the table aside for a recap: its state is saved first (the DM's), then kept; the window shows what players
+   *  see, without the grid. `roster` is the characters a recap may stand on the maps. */
+  async beginRecap(roster: Sheet[]): Promise<boolean> {
+    if (this.recapKeep || !this.cur) return false;
+    if (this.mode === 'dm') await this.flush().catch(() => {});
+    this.select(null); this.stopPlacing(); this.clearRuler(); this.tool = 'none';
+    this.recapKeep = { state: this.state, campaign: this.campaign.id, path: this.cur.path, level: this.levelId, view: this.view, grid: this.gridMode, follow: this.follow, t: this.t,
+      cam: this.world.toAbsolute(this.world.camera.position), target: this.world.toAbsolute(this.world.controls.target) };
+    this.state = { ...newCampaign(this.campaign.id), roster, clock: this.state.clock, world: this.state.world, worldRevealed: this.state.worldRevealed };
+    this.view = 'players'; this.gridMode = 'off'; this.follow = false;
+    this.syncTokens(); this.recompute(); this.restyleGhosts(); this.syncStage(); this.onChange?.();
+    return true;
+  }
+
+  /** Stand one moment of a recap on a map: the map opens (under the splash card, so its build is not seen), then the
+   *  tokens, the found rooms and the fight are the recap's. Resolves to whether the map is up. */
+  async stageRecap(path: string, level: string | undefined, stage: Pick<CampaignState, 'tokens' | 'reveals' | 'encounter'>, clock?: { day?: number; hour?: number }, at?: Vec2): Promise<boolean> {
+    const k = this.recapKeep; if (!k) return false;
+    if (campaignOf(path).id !== k.campaign) return false; // a recap stays in its own campaign (and its save)
+    if (this.cur?.path !== path && !(await this.open(path, level, at))) return false;
+    if (this.recapKeep !== k || this.cur?.path !== path) return false;
+    const base = k.state.clock ?? this.clock;
+    this.state = { ...newCampaign(this.campaign.id), roster: this.state.roster, world: k.state.world, worldRevealed: k.state.worldRevealed,
+      clock: { ...base, day: clock?.day ?? base.day, hour: clock?.hour ?? base.hour }, ...stage };
+    this.applySky();
+    if (level && level !== this.levelId && this.cur.levels.has(level)) this.setLevel(level);
+    else { this.syncTokens(); this.recompute(); }
+    return true;
+  }
+
+  /** The pieces a recap stands on the open map, by token id: the player moves and turns them between rebuilds. */
+  recapPieces(): Map<string, THREE.Group> { return this.recapKeep && this.cur ? this.cur.tokens : new Map(); }
+
+  /** The recap is over: the table's state, map, floor, view and camera come back as they were. */
+  async endRecap(): Promise<void> {
+    const k = this.recapKeep; if (!k) return;
+    this.state = k.state; // (still held: the open below saves and sends nothing)
+    if (this.cur?.path !== k.path) await this.open(k.path, k.level);
+    this.state = k.state;
+    this.view = k.view; this.gridMode = k.grid; this.follow = k.follow; this.t = k.t;
+    this.recapKeep = undefined;
+    this.applySky();
+    if (this.cur) {
+      if (this.levelId !== k.level && this.cur.levels.has(k.level)) this.setLevel(k.level); else { this.syncTokens(); this.recompute(); }
+      this.world.toAnchored(k.cam, this.world.camera.position); this.world.toAnchored(k.target, this.world.controls.target);
+      this.world.camera.lookAt(this.world.controls.target); this.world.controls.update(); this.world.invalidate();
+    }
+    this.restyleGhosts(); this.syncStage(); this.labelDensity(); this.onChange?.();
+    if (this.mode === 'dm') this.broadcast(); else this.helloDm(); // the display asks the DM window for the table again
   }
 
   // ------------------------------------------------------------------ test/debug hooks
