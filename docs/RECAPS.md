@@ -80,6 +80,18 @@ Everything in a recap is shown to the players, so a recap is written only from w
 
 A recap uses the miniatures and poses the app already has; it adds none.
 
+## Staging on the map
+
+When a beat's map is open, the player settles it against what is drawn there (`app/src/core/recapStage.ts`):
+
+- **Walks go round walls.** A piece whose straight walk would cross a wall or window is routed round it (doors never
+  stop a recap walk), keeping its own points and adding turns between them.
+- **The camera is not blocked.** The beat's camera is kept when it shows every piece at the start, middle and end of
+  the beat; otherwise it turns round the pieces, and if need be looks down more steeply, to the nearest view where no
+  wall or other drawn thing (a dais, a tree, a post) on the open level stands in front of anyone. Its drift is kept.
+- To see what it chose, set `localStorage mistlab.recapDebug = 1`: the console lists each beat's camera as asked, as
+  used, and the share of pieces each shows.
+
 ## Pieces
 
 - `app/src/core/recap.ts`: the format, its check, a beat's timing, actors, camera and tokens, and the word check. Pure.

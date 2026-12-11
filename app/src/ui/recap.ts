@@ -9,10 +9,12 @@ import type { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import type { App } from '../app';
 import type { Sheet } from '../state/campaign';
 import { bounds, type Vec2 } from '../core/geometry';
-import { actorAt, actorDown, actorFacing, actorReel, beatSeconds, cameraAt, cuesOf, eyeOf, stageOf, validateRecap, type Problem, type Recap, type RecapBeat } from '../core/recap';
+import { actorAt, actorDown, actorFacing, actorReel, beatSeconds, cameraAt, cuesOf, eyeOf, stageOf, validateRecap, type Problem, type Recap, type RecapActor, type RecapBeat, type View } from '../core/recap';
 import { BESTIARY } from '../bestiary';
 import { builtPaths, loadLocation } from '../data';
 import { beatSound, soundBus, soundState } from './recapSound';
+import { frameBeat, routeActor, sightWalls, viewScore, walkBlockers } from '../core/recapStage';
+import { DEFAULT_CEILING_FT } from '../core/units';
 import './recap.css';
 
 /** The stand-in location a recap's "fight" is filed under: the pieces take their fighting poses, and the app's own
@@ -199,16 +201,53 @@ export async function playRecap(app: App, recap: Recap, opts: PlayOptions): Prom
     return true;
   };
 
+  /** The beat as it plays on the open map: walks round the walls, and a camera that neither the walls nor anything
+   *  else drawn (a dais, a tree, a post) blocks (core/recapStage.ts). */
+  const settle = (b: RecapBeat): RecapBeat => {
+    if (!b.actors?.length) return b;
+    const walls = app.level.walls ?? [], ws = walkBlockers(walls), y = app.level.elevationFt;
+    const actors = b.actors.map((a) => routeActor(a, ws)), routed = { ...b, actors };
+    // the solid things drawn near the pieces, once: the pieces themselves and see-through things do not count
+    const pts = actors.flatMap((a) => [a.at, ...(a.path ?? []), ...(a.to ? [a.to] : [])]);
+    const cx = pts.reduce((n, p) => n + p[0], 0) / pts.length, cz = pts.reduce((n, p) => n + p[1], 0) / pts.length;
+    const here = `level:${app.level.id}`, centre = app.toWorld3(cx, y, cz), reach = 140, solid: THREE.Object3D[] = [], sphere = new THREE.Sphere();
+    app.world.scene.updateMatrixWorld();
+    app.world.scene.traverseVisible((o) => {
+      const m = o as THREE.Mesh; if (!m.isMesh || !m.geometry) return;
+      // the open level's own things only: the floors above are cut away on screen though still in the scene
+      for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p.userData.tokenId || (p.name.startsWith('level:') && p.name !== here)) return;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      if (mats.every((x) => x.transparent && x.opacity < 0.6) || mats.every((x) => !x.depthWrite)) return;
+      if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+      sphere.copy(m.geometry.boundingSphere!).applyMatrix4(m.matrixWorld);
+      if (sphere.center.distanceTo(centre) - sphere.radius < reach) solid.push(m);
+    });
+    const ray = new THREE.Raycaster(), dbg = !!localStorage.getItem('mistlab.recapDebug'), seenHit = new Set<THREE.Object3D>();
+    const sight = (v: View, a: RecapActor, p: Vec2): boolean => {
+      const e = eyeOf(v), eye = app.toWorld3(e.x, y + e.y, e.z), head = app.toWorld3(p[0], y + (a.up ?? 0) + 4, p[1]);
+      const d = eye.distanceTo(head); ray.set(eye, head.clone().sub(eye).normalize()); ray.far = d - 1.5;
+      const hit = ray.intersectObjects(solid, false);
+      if (hit.length && dbg && !seenHit.has(hit[0].object)) { seenHit.add(hit[0].object); const chain: string[] = []; for (let q: THREE.Object3D | null = hit[0].object; q && chain.length < 5; q = q.parent) chain.push(`${q.type}:${q.name}:${JSON.stringify(q.userData).slice(0, 60)}`); console.log('[recap] hit', hit[0].distance.toFixed(1), 'of', d.toFixed(1), chain.join(' < ')); }
+      return hit.length === 0;
+    };
+    const sw = sightWalls(walls, app.level.ceilingFt ?? DEFAULT_CEILING_FT), where = (a: RecapActor, k: number) => actorAt(a, k).pos;
+    const camera = frameBeat(routed, sw, mid, where, sight);
+    // for whoever stages a recap: what the camera turned to and how much it shows (localStorage mistlab.recapDebug=1)
+    if (localStorage.getItem('mistlab.recapDebug')) console.log('[recap]', b.id, JSON.stringify(b.camera ?? null), '->', JSON.stringify(camera ?? null), 'asked', viewScore(routed, b.camera, sw, mid, where, sight).toFixed(2), 'got', viewScore(routed, camera, sw, mid, where, sight).toFixed(2), 'solid', solid.length);
+    return { ...routed, camera };
+  };
+
   const play = async (i: number): Promise<void> => {
     const mine = ++run;
     index = i; say();
-    const b = recap.beats[i], ms = beatSeconds(b) * 1000;
+    let b = recap.beats[i]; const ms = beatSeconds(b) * 1000;
     music(b, ms);
     // the card slams in and covers the window while the map behind it is made ready
     el.classList.remove('scene'); card.classList.remove('in'); void card.offsetWidth; dress(b); card.classList.add('in');
     const t0 = performance.now();
     const up = await stage(b, 0);
     if (mine !== run) return;
+    if (up) b = settle(b);
     if (up) { look(b, 0); await raf(); await raf(); await wait(Math.max(350, CARD_MS - (performance.now() - t0))); }
     if (mine !== run) return;
     if (up) {
