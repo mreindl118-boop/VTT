@@ -9,6 +9,12 @@ export type Msg =
   | { kind: 'camera'; pos: [number, number, number]; target: [number, number, number]; locked: boolean }
   // The token the DM has picked up, so the display rings it and shows its ranges; never a creature still hidden.
   | { kind: 'select'; id: string | null }
+  // A recap (ui/recap.ts) played on the display: the DM window sends the recap and the characters it needs, then the
+  // remote's taps; the display answers with where it is. While it plays the display leaves the table's state alone.
+  | { kind: 'recap'; op: 'play'; recap: unknown; roster: unknown[]; from?: number }
+  | { kind: 'recap'; op: 'stop' | 'next' | 'prev' | 'pause' }
+  | { kind: 'recap'; op: 'at'; beat: number; total: number; paused: boolean }
+  | { kind: 'recap'; op: 'ended' }
   | { kind: 'layout'; grid: 'square' | 'hex'; gridOn: boolean; lowWalls: boolean; cut?: number; fog?: boolean; nested?: boolean };
 
 export class Channel {
